@@ -101,6 +101,10 @@ final class LiveContainerManager: ObservableObject {
     func launchContainer(_ app: ContainerApp) {
         let appBundleURL = appsDir.appendingPathComponent(app.appFolderRelativePath)
         let sandboxURL = dataDir.appendingPathComponent(app.id.uuidString)
+        let execURL = appBundleURL.appendingPathComponent(app.executableName)
+
+        // 自动补齐旧容器缺失的 LC_ID_DYLIB
+        _ = try? MachOPatcher.patchExecutableToDylib(at: execURL)
 
         do {
             try ContainerRuntimeBridge.launchContainer(

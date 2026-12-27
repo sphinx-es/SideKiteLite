@@ -5,6 +5,7 @@ enum MachOPatcherError: LocalizedError {
     case unsupportedMagic(UInt32)
     case arm64SliceNotFound
     case notExecutableOrAlreadyDylib(UInt32)
+    case noSpaceForLCIdDylib
 
     var errorDescription: String? {
         switch self {
@@ -12,6 +13,7 @@ enum MachOPatcherError: LocalizedError {
         case .unsupportedMagic(let m): return String(format: "不支持的 Mach-O 魔数: 0x%08X", m)
         case .arm64SliceNotFound: return "Fat 二进制中未找到 ARM64 架构切片"
         case .notExecutableOrAlreadyDylib(let t): return String(format: "目标文件类型非 MH_EXECUTE (当前: 0x%X)", t)
+        case .noSpaceForLCIdDylib: return "未找到可用于写入 LC_ID_DYLIB 的 Load Command 空间"
         }
     }
 }
@@ -22,7 +24,7 @@ struct MachOPatchResult {
     let patchedSliceOffset: Int
 }
 
-/// 将 iOS 可执行文件（MH_EXECUTE）转换为可被 dlopen 加载的动态库（MH_DYLIB）
+/// 将 iOS 可执行文件（MH_EXECUTE）转换为可被 dlopen 加载的动态库（MH_DYLIB + LC_ID_DYLIB）
 final class MachOPatcher {
     private static let mhMagic64: UInt32 = 0xFEEDFACF
     private static let fatMagic: UInt32 = 0xCAFEBABE
@@ -30,6 +32,8 @@ final class MachOPatcher {
     private static let cpuTypeArm64: UInt32 = 0x0100000C
     private static let mhExecute: UInt32 = 0x2
     private static let mhDylib: UInt32 = 0x6
+    private static let lcIdDylib: UInt32 = 0x0D
+    private static let lcLoadDylinker: UInt32 = 0x0E
     private static let lcSegment64: UInt32 = 0x19
     private static let lcMain: UInt32 = 0x80000028
 
@@ -64,20 +68,21 @@ final class MachOPatcher {
         }
 
         let fileType = readUInt32(data, at: sliceOffset + 12)
-        if fileType == mhDylib {
-            return MachOPatchResult(wasAlreadyDylib: true, entryOffset: 0, patchedSliceOffset: sliceOffset)
-        }
-        guard fileType == mhExecute else {
+        let wasAlreadyDylib = (fileType == mhDylib)
+        guard fileType == mhExecute || fileType == mhDylib else {
             throw MachOPatcherError.notExecutableOrAlreadyDylib(fileType)
         }
 
         // 1. 将 mach_header_64.filetype (offset +0x0C) 修改为 MH_DYLIB (0x6)
         writeUInt32(mhDylib, to: &data, at: sliceOffset + 12)
 
-        // 2. 遍历 Load Commands，修正 __PAGEZERO 并提取 LC_MAIN 入口偏移
+        // 2. 遍历 Load Commands，修正 __PAGEZERO、检查是否已有 LC_ID_DYLIB，并定位 LC_LOAD_DYLINKER
         let ncmds = Int(readUInt32(data, at: sliceOffset + 16))
         var cmdOffset = sliceOffset + 32
         var entryOffset: UInt64 = 0
+        var hasIdDylib = false
+        var dylinkerOffset: Int?
+        var dylinkerSize: Int = 0
 
         for _ in 0..<ncmds {
             guard cmdOffset + 8 <= data.count else { break }
@@ -85,14 +90,18 @@ final class MachOPatcher {
             let cmdSize = Int(readUInt32(data, at: cmdOffset + 4))
             guard cmdSize >= 8, cmdOffset + cmdSize <= data.count else { break }
 
-            if cmd == lcSegment64 && cmdSize >= 72 {
+            if cmd == lcIdDylib {
+                hasIdDylib = true
+            } else if cmd == lcLoadDylinker && cmdSize >= 32 {
+                dylinkerOffset = cmdOffset
+                dylinkerSize = cmdSize
+            } else if cmd == lcSegment64 && cmdSize >= 72 {
                 let segNameData = data.subdata(in: (cmdOffset + 8)..<(cmdOffset + 24))
                 let segName = String(data: segNameData, encoding: .utf8)?.trimmingCharacters(in: CharacterSet(charactersIn: "\0")) ?? ""
                 if segName == "__PAGEZERO" {
-                    // 将 __PAGEZERO 重命名为 __DYLIBZER 并将 vmsize 归零，防止 dlopen 因 4GB 保留区失败
                     let replacement = "__DYLIBZER\0\0\0\0\0\0".data(using: .utf8)!
                     data.replaceSubrange((cmdOffset + 8)..<(cmdOffset + 24), with: replacement)
-                    writeUInt64(0, to: &data, at: cmdOffset + 32) // vmsize = 0
+                    writeUInt64(0, to: &data, at: cmdOffset + 32)
                 }
             } else if cmd == lcMain && cmdSize >= 16 {
                 entryOffset = readUInt64(data, at: cmdOffset + 8)
@@ -101,8 +110,29 @@ final class MachOPatcher {
             cmdOffset += cmdSize
         }
 
+        // 3. 若缺少 LC_ID_DYLIB，直接将 LC_LOAD_DYLINKER 原地替换为 LC_ID_DYLIB (0x0D)
+        if !hasIdDylib {
+            guard let targetOffset = dylinkerOffset, dylinkerSize >= 32 else {
+                throw MachOPatcherError.noSpaceForLCIdDylib
+            }
+            // 清零整段指令
+            for i in 0..<dylinkerSize {
+                data[targetOffset + i] = 0
+            }
+            writeUInt32(lcIdDylib, to: &data, at: targetOffset)
+            writeUInt32(UInt32(dylinkerSize), to: &data, at: targetOffset + 4)
+            writeUInt32(24, to: &data, at: targetOffset + 8)          // name.offset = 24
+            writeUInt32(0, to: &data, at: targetOffset + 12)          // timestamp = 0
+            writeUInt32(0x00010000, to: &data, at: targetOffset + 16) // current_version = 1.0.0
+            writeUInt32(0x00010000, to: &data, at: targetOffset + 20) // compat_version = 1.0.0
+
+            let dylibName = "@rpath/A\0".data(using: .utf8)!
+            let maxStrLen = min(dylibName.count, dylinkerSize - 24)
+            data.replaceSubrange((targetOffset + 24)..<(targetOffset + 24 + maxStrLen), with: dylibName.prefix(maxStrLen))
+        }
+
         try data.write(to: binaryURL, options: .atomic)
-        return MachOPatchResult(wasAlreadyDylib: false, entryOffset: entryOffset, patchedSliceOffset: sliceOffset)
+        return MachOPatchResult(wasAlreadyDylib: wasAlreadyDylib, entryOffset: entryOffset, patchedSliceOffset: sliceOffset)
     }
 
     private static func readUInt32(_ data: Data, at offset: Int, bigEndian: Bool = false) -> UInt32 {
@@ -113,12 +143,6 @@ final class MachOPatcher {
         return bigEndian
             ? ((b0 << 24) | (b1 << 16) | (b2 << 8) | b3)
             : (b0 | (b1 << 8) | (b2 << 16) | (b3 << 24))
-    }
-
-    private static func readUInt64(_ data: Data, at offset: Int) -> UInt64 {
-        let lo = UInt64(readUInt32(data, at: offset))
-        let hi = UInt64(readUInt32(data, at: offset + 4))
-        return lo | (hi << 32)
     }
 
     private static func writeUInt32(_ value: UInt32, to data: inout Data, at offset: Int) {
