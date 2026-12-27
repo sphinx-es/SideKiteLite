@@ -137,6 +137,61 @@ final class AppleIDAuthService {
         )
     }
 
+    /// 使用 iloader (isideload) + 配对文件通过 LocalDevVPN (10.7.0.1) 真签名并安装 IPA
+    func installIPA(
+        ipaPath: String,
+        pairingPath: String,
+        account: AppleSigningAccount
+    ) async throws {
+        let password = loadPasswordFromKeychain(account: account.appleID) ?? ""
+        guard !password.isEmpty else {
+            throw AppleAuthError.rustLoginFailed("未在 Keychain 找到 \(account.appleID) 的密码，请先重新登录 Apple ID")
+        }
+
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let storageDir = docs.appendingPathComponent("iloader_auth_storage", isDirectory: true).path
+        let context = TwoFactorBridgeContext(onRequestCode: {})
+
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let ctxPtr = Unmanaged.passUnretained(context).toOpaque()
+                var errPtr: UnsafeMutablePointer<CChar>?
+
+                let ok = account.appleID.withCString { emailC in
+                    password.withCString { passC in
+                        account.anisetteServerURL.withCString { aniC in
+                            storageDir.withCString { dirC in
+                                ipaPath.withCString { ipaC in
+                                    pairingPath.withCString { pairC in
+                                        sidekite_iloader_install_ipa(
+                                            emailC,
+                                            passC,
+                                            aniC,
+                                            dirC,
+                                            ipaC,
+                                            pairC,
+                                            rustTwoFactorCallback,
+                                            ctxPtr,
+                                            &errPtr
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if ok {
+                    continuation.resume()
+                } else {
+                    let errStr = errPtr.map { String(cString: $0) } ?? "安装失败"
+                    if let errPtr { sidekite_free_cstr(errPtr) }
+                    continuation.resume(throwing: AppleAuthError.rustLoginFailed(errStr))
+                }
+            }
+        }
+    }
+
     func savePasswordToKeychain(account: String, password: String) {
         let service = "com.zhosix.sidekite.lite.appleid"
         let passwordData = Data(password.utf8)

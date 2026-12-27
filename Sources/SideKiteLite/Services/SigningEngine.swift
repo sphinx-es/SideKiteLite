@@ -110,57 +110,35 @@ final class AppStoreState: ObservableObject {
             return
         }
 
-        signingState = .unpacking
-        try? await Task.sleep(nanoseconds: 250_000_000)
-
-        signingState = .patchingPlist
-        let effectiveBundleID = options.customBundleID.isEmpty ? app.bundleID : options.customBundleID
-        let effectiveName = options.customDisplayName.isEmpty ? app.displayName : options.customDisplayName
-        let effectiveVersion = options.customVersion.isEmpty ? app.version : options.customVersion
-        try? await Task.sleep(nanoseconds: 250_000_000)
-
-        signingState = .signing
-        try? await Task.sleep(nanoseconds: 350_000_000)
-
-        signingState = .repacking
-        let signedName = "signed_\(app.ipaFileName)"
-        let signedURL = ipaFolder.appendingPathComponent(signedName)
-        if fileManager.fileExists(atPath: signedURL.path) {
-            try? fileManager.removeItem(at: signedURL)
-        }
-        do {
-            try fileManager.copyItem(at: sourceIPA, to: signedURL)
-        } catch {
-            signingState = .failed(error.localizedDescription)
+        let pairingURL = documentsDir.appendingPathComponent("pairing.mobiledevicepairing")
+        guard fileManager.fileExists(atPath: pairingURL.path) else {
+            signingState = .failed("请先在「工具」页导入 .mobiledevicepairing / .plist 配对文件")
             return
         }
 
-        if let idx = apps.firstIndex(where: { $0.id == app.id }) {
-            apps[idx].bundleID = effectiveBundleID
-            apps[idx].displayName = effectiveName
-            apps[idx].version = effectiveVersion
-            apps[idx].signedIPAFileName = signedName
-            apps[idx].lastSignedAt = Date()
-            apps[idx].expiresAt = Calendar.current.date(byAdding: .day, value: 7, to: Date())
-            RenewalScheduler.shared.scheduleExpirationAlert(for: apps[idx])
-        }
-        saveState()
+        let effectiveBundleID = options.customBundleID.isEmpty ? app.bundleID : options.customBundleID
+        let effectiveName = options.customDisplayName.isEmpty ? app.displayName : options.customDisplayName
+        let effectiveVersion = options.customVersion.isEmpty ? app.version : options.customVersion
 
-        if options.autoInstallAfterSign {
-            signingState = .installing
-            do {
-                try otaInstaller.startAndInstall(
-                    ipaURL: signedURL,
-                    bundleID: effectiveBundleID,
-                    version: effectiveVersion,
-                    title: effectiveName
-                )
-                signingState = .completed("已使用 \(account.appleID) 签名并启动 OTA 安装")
-            } catch {
-                signingState = .failed("OTA 服务启动失败：\(error.localizedDescription)")
+        signingState = .signing
+        do {
+            try await AppleIDAuthService.shared.installIPA(
+                ipaPath: sourceIPA.path,
+                pairingPath: pairingURL.path,
+                account: account
+            )
+            if let idx = apps.firstIndex(where: { $0.id == app.id }) {
+                apps[idx].bundleID = effectiveBundleID
+                apps[idx].displayName = effectiveName
+                apps[idx].version = effectiveVersion
+                apps[idx].lastSignedAt = Date()
+                apps[idx].expiresAt = Calendar.current.date(byAdding: .day, value: 7, to: Date())
+                RenewalScheduler.shared.scheduleExpirationAlert(for: apps[idx])
             }
-        } else {
-            signingState = .completed("已使用 \(account.appleID) 签名并保存")
+            saveState()
+            signingState = .completed("已通过 \(account.appleID) 与 LocalDevVPN 真签名并安装到设备")
+        } catch {
+            signingState = .failed(error.localizedDescription)
         }
     }
 

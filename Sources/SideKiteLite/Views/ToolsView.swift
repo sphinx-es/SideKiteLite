@@ -49,17 +49,36 @@ struct ToolsView: View {
                         }
                     }
 
-                    Button {
-                        showPairingImporter = true
-                    } label: {
-                        HStack(spacing: 12) {
-                            SideKiteIconBadge(systemName: "iphone.and.arrow.forward", color: .indigo)
-                            Text("或手动导入 .mobiledevicepairing")
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            Text(store.pairingFileName ?? "未配对")
+                    HStack(spacing: 12) {
+                        SideKiteIconBadge(systemName: "iphone.and.arrow.forward", color: .indigo)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("配对文件 (.plist / .mobiledevicepairing)")
+                                .font(.body.weight(.medium))
+                            Text(store.pairingFileName ?? "未导入配对文件")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(store.pairingFileName == nil ? Color.secondary : Color.green)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        Button(store.pairingFileName == nil ? "导入文件" : "重新导入") {
+                            showPairingImporter = true
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.small)
+                    }
+
+                    if store.pairingFileName != nil {
+                        Button(role: .destructive) {
+                            let dest = store.documentsDir.appendingPathComponent("pairing.mobiledevicepairing")
+                            try? FileManager.default.removeItem(at: dest)
+                            store.pairingFileName = nil
+                            store.saveState()
+                        } label: {
+                            HStack(spacing: 12) {
+                                SideKiteIconBadge(systemName: "trash", color: .red)
+                                Text("清除当前配对文件")
+                            }
                         }
                     }
                 } header: {

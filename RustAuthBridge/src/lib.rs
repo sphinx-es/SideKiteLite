@@ -8,7 +8,12 @@ use isideload::auth::apple_account::{
     AppleAccount, TwoFactorCallbackParams, TwoFactorCallbackResponse,
 };
 use isideload::dev::developer_session::{DeveloperSession, TeamsApi};
+use isideload::sideload::TeamSelection;
+use isideload::sideload::builder::{ExtensionsBehavior, ExtensionsBehaviorSelection, MaxCertsBehavior};
+use isideload::sideload::sideloader::Sideloader;
 use isideload::util::storage::SideloadingStorage;
+use idevice::pairing_file::PairingFile;
+use idevice::provider::TcpProvider;
 use rootcause::prelude::*;
 
 pub type TwoFactorFn = extern "C" fn(ctx: *mut c_void) -> *const c_char;
@@ -175,6 +180,120 @@ pub extern "C" fn sidekite_iloader_login(
                 unsafe { *out_error = to_cstring_ptr(&err_str); }
             }
             std::ptr::null_mut()
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sidekite_iloader_install_ipa(
+    email: *const c_char,
+    password: *const c_char,
+    anisette_url: *const c_char,
+    storage_dir: *const c_char,
+    ipa_path: *const c_char,
+    pairing_path: *const c_char,
+    two_factor_cb: TwoFactorFn,
+    two_factor_ctx: *mut c_void,
+    out_error: *mut *mut c_char,
+) -> bool {
+    let email_str = unsafe { CStr::from_ptr(email) }.to_string_lossy().into_owned();
+    let password_str = unsafe { CStr::from_ptr(password) }.to_string_lossy().into_owned();
+    let ani_str = if anisette_url.is_null() {
+        DEFAULT_ANISETTE_V3_URL.to_string()
+    } else {
+        let s = unsafe { CStr::from_ptr(anisette_url) }.to_string_lossy().into_owned();
+        if s.trim().is_empty() { DEFAULT_ANISETTE_V3_URL.to_string() } else { s }
+    };
+    let dir_str = unsafe { CStr::from_ptr(storage_dir) }.to_string_lossy().into_owned();
+    let ipa_str = unsafe { CStr::from_ptr(ipa_path) }.to_string_lossy().into_owned();
+    let pair_str = unsafe { CStr::from_ptr(pairing_path) }.to_string_lossy().into_owned();
+    let ctx_addr = two_factor_ctx as usize;
+
+    let guarded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<(), String> {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = isideload::init();
+
+        let pairing_bytes = fs::read(&pair_str).map_err(|e| format!("读取配对文件失败: {e}"))?;
+        let pairing_file = PairingFile::from_bytes(&pairing_bytes)
+            .map_err(|e| format!("解析配对文件失败: {e}"))?;
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| format!("Tokio init failed: {e}"))?;
+
+        rt.block_on(async move {
+            let storage_auth = Box::new(IosFileStorage::new(PathBuf::from(&dir_str)));
+            let provider = RemoteV3AnisetteProvider::new(&ani_str, storage_auth, "000000000000".to_string())
+                .map_err(|e| format!("{e}"))?;
+
+            let mut account = AppleAccount::builder(&email_str)
+                .anisette_provider(provider)
+                .login(&password_str, move |_params: TwoFactorCallbackParams| async move {
+                    let code_ptr = two_factor_cb(ctx_addr as *mut c_void);
+                    if code_ptr.is_null() {
+                        return Ok(TwoFactorCallbackResponse::Abort);
+                    }
+                    let code = unsafe { CStr::from_ptr(code_ptr) }.to_string_lossy().trim().to_string();
+                    if code.is_empty() {
+                        Ok(TwoFactorCallbackResponse::Abort)
+                    } else {
+                        Ok(TwoFactorCallbackResponse::SubmitCode(code))
+                    }
+                })
+                .await
+                .map_err(|e| format!("{e}"))?;
+
+            let dev_session = DeveloperSession::from_account(&mut account)
+                .await
+                .map_err(|e| format!("创建开发者会话失败: {e}"))?;
+
+            let storage_side = Box::new(IosFileStorage::new(PathBuf::from(&dir_str)));
+            let mut sideloader = Sideloader::new(
+                dev_session,
+                account.email.clone(),
+                TeamSelection::First,
+                MaxCertsBehavior::<fn(_) -> std::future::Ready<_>>::Revoke,
+                "SideKiteLite".to_string(),
+                storage_side,
+                ExtensionsBehaviorSelection::<fn(&[_]) -> std::future::Ready<_>>::Fixed(ExtensionsBehavior::ReuseMain),
+                true,
+            );
+
+            let tcp_provider = TcpProvider {
+                addr: std::net::IpAddr::V4(std::net::Ipv4Addr::new(10, 7, 0, 1)),
+                scope_id: None,
+                pairing_file,
+                label: "SideKiteLite".to_string(),
+            };
+
+            sideloader
+                .install_app(
+                    &tcp_provider,
+                    PathBuf::from(&ipa_str),
+                    None::<fn(f32) -> std::future::Ready<()>>,
+                    Some(&pairing_bytes),
+                )
+                .await
+                .map_err(|e| format!("安装失败（请确认已开启 LocalDevVPN）: {e}"))?;
+
+            Ok(())
+        })
+    }));
+
+    match guarded {
+        Ok(Ok(())) => true,
+        Ok(Err(err_str)) => {
+            if !out_error.is_null() {
+                unsafe { *out_error = to_cstring_ptr(&err_str); }
+            }
+            false
+        }
+        Err(_) => {
+            if !out_error.is_null() {
+                unsafe { *out_error = to_cstring_ptr("Rust 安装过程发生内部异常"); }
+            }
+            false
         }
     }
 }
