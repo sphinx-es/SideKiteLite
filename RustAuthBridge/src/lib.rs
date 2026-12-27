@@ -102,57 +102,71 @@ pub extern "C" fn sidekite_iloader_login(
     let dir_str = unsafe { CStr::from_ptr(storage_dir) }.to_string_lossy().into_owned();
     let ctx_addr = two_factor_ctx as usize;
 
-    let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
-        Ok(r) => r,
-        Err(e) => {
-            if !out_error.is_null() {
-                unsafe { *out_error = to_cstring_ptr(&format!("Tokio init failed: {e}")); }
+    let guarded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<String, String> {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = isideload::init();
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| format!("Tokio init failed: {e}"))?;
+
+        rt.block_on(async move {
+            let storage = Box::new(IosFileStorage::new(PathBuf::from(dir_str)));
+            let provider = RemoteV3AnisetteProvider::new(&ani_str, storage, "000000000000".to_string())
+                .map_err(|e| format!("{e}"))?;
+
+            let mut account = AppleAccount::builder(&email_str)
+                .anisette_provider(provider)
+                .login(&password_str, move |_params: TwoFactorCallbackParams| async move {
+                    let code_ptr = two_factor_cb(ctx_addr as *mut c_void);
+                    if code_ptr.is_null() {
+                        return Ok(TwoFactorCallbackResponse::Abort);
+                    }
+                    let code = unsafe { CStr::from_ptr(code_ptr) }.to_string_lossy().trim().to_string();
+                    if code.is_empty() {
+                        Ok(TwoFactorCallbackResponse::Abort)
+                    } else {
+                        Ok(TwoFactorCallbackResponse::SubmitCode(code))
+                    }
+                })
+                .await
+                .map_err(|e| format!("{e}"))?;
+
+            let mut team_id = "PERSONAL".to_string();
+            let mut team_name = "Personal Team".to_string();
+
+            if let Ok(mut dev) = DeveloperSession::from_account(&mut account).await {
+                if let Ok(teams) = dev.list_teams().await {
+                    if let Some(first) = teams.first() {
+                        team_id = first.team_id.clone();
+                        team_name = first.name.clone().unwrap_or_else(|| "Personal Team".to_string());
+                    }
+                }
             }
-            return std::ptr::null_mut();
+
+            let out = serde_json::json!({
+                "email": account.email,
+                "team_id": team_id,
+                "team_name": team_name
+            });
+            Ok(out.to_string())
+        })
+    }));
+
+    let res: Result<String, String> = match guarded {
+        Ok(inner) => inner,
+        Err(panic_payload) => {
+            let msg = if let Some(s) = panic_payload.downcast_ref::<&str>() {
+                (*s).to_string()
+            } else if let Some(s) = panic_payload.downcast_ref::<String>() {
+                s.clone()
+            } else {
+                "Rust panic occurred".to_string()
+            };
+            Err(format!("内部异常: {msg}"))
         }
     };
-
-    let res: Result<String, String> = rt.block_on(async move {
-        let storage = Box::new(IosFileStorage::new(PathBuf::from(dir_str)));
-        let provider = RemoteV3AnisetteProvider::new(&ani_str, storage, "000000000000".to_string())
-            .map_err(|e| format!("{e}"))?;
-
-        let mut account = AppleAccount::builder(&email_str)
-            .anisette_provider(provider)
-            .login(&password_str, move |_params: TwoFactorCallbackParams| async move {
-                let code_ptr = two_factor_cb(ctx_addr as *mut c_void);
-                if code_ptr.is_null() {
-                    return Ok(TwoFactorCallbackResponse::Abort);
-                }
-                let code = unsafe { CStr::from_ptr(code_ptr) }.to_string_lossy().trim().to_string();
-                if code.is_empty() {
-                    Ok(TwoFactorCallbackResponse::Abort)
-                } else {
-                    Ok(TwoFactorCallbackResponse::SubmitCode(code))
-                }
-            })
-            .await
-            .map_err(|e| format!("{e}"))?;
-
-        let mut team_id = "PERSONAL".to_string();
-        let mut team_name = "Personal Team".to_string();
-
-        if let Ok(mut dev) = DeveloperSession::from_account(&mut account).await {
-            if let Ok(teams) = dev.list_teams().await {
-                if let Some(first) = teams.first() {
-                    team_id = first.team_id.clone();
-                    team_name = first.name.clone().unwrap_or_else(|| "Personal Team".to_string());
-                }
-            }
-        }
-
-        let out = serde_json::json!({
-            "email": account.email,
-            "team_id": team_id,
-            "team_name": team_name
-        });
-        Ok(out.to_string())
-    });
 
     match res {
         Ok(json_str) => to_cstring_ptr(&json_str),
