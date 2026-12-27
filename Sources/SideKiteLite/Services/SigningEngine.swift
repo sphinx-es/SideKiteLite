@@ -102,7 +102,8 @@ final class AppStoreState: ObservableObject {
     func signAndInstallWithAppleID(
         app: ManagedApp,
         account: AppleSigningAccount,
-        options: SigningOptions
+        options: SigningOptions,
+        onTwoFactorRequested: @escaping () -> Void
     ) async {
         let ipaFolder = documentsDir.appendingPathComponent("IPAs", isDirectory: true)
         let sourceIPA = ipaFolder.appendingPathComponent(app.ipaFileName)
@@ -126,7 +127,8 @@ final class AppStoreState: ObservableObject {
             try await AppleIDAuthService.shared.installIPA(
                 ipaPath: sourceIPA.path,
                 pairingPath: pairingURL.path,
-                account: account
+                account: account,
+                onTwoFactorRequested: onTwoFactorRequested
             )
             if let idx = apps.firstIndex(where: { $0.id == app.id }) {
                 apps[idx].bundleID = effectiveBundleID

@@ -217,6 +217,8 @@ private struct SignSheetView: View {
     @State private var selectedCertID: UUID?
     @State private var selectedProfileID: UUID?
     @State private var options = SigningOptions()
+    @State private var show2FAAlert = false
+    @State private var twoFactorCode = ""
 
     private var canStartSigning: Bool {
         if useAppleID {
@@ -297,7 +299,10 @@ private struct SignSheetView: View {
                     Button("开始") {
                         Task {
                             if useAppleID, let acc = store.accounts.first(where: { $0.id == selectedAccountID }) {
-                                await store.signAndInstallWithAppleID(app: app, account: acc, options: options)
+                                await store.signAndInstallWithAppleID(app: app, account: acc, options: options) {
+                                    twoFactorCode = ""
+                                    show2FAAlert = true
+                                }
                             } else if let cert = store.certificates.first(where: { $0.id == selectedCertID }),
                                       let prof = store.profiles.first(where: { $0.id == selectedProfileID }) {
                                 await store.signAndInstall(app: app, certificate: cert, profile: prof, options: options)
@@ -312,6 +317,18 @@ private struct SignSheetView: View {
                 selectedCertID = store.certificates.first?.id
                 selectedProfileID = store.profiles.first?.id
                 useAppleID = !store.accounts.isEmpty || (store.certificates.isEmpty && store.profiles.isEmpty)
+            }
+            .alert("输入 Apple ID 双重认证码", isPresented: $show2FAAlert) {
+                TextField("6 位验证码", text: $twoFactorCode)
+                    .keyboardType(.numberPad)
+                Button("取消", role: .cancel) {
+                    AppleIDAuthService.shared.cancelTwoFactor()
+                }
+                Button("提交") {
+                    AppleIDAuthService.shared.submitTwoFactorCode(twoFactorCode)
+                }
+            } message: {
+                Text("请输入受信任设备上收到的 6 位验证码以继续签名")
             }
         }
     }
