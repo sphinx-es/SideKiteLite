@@ -14,6 +14,7 @@ final class AppStoreState: ObservableObject {
 
     let otaInstaller = LocalOTAInstaller()
     let jitManager = JITManager()
+    let containerManager = LiveContainerManager()
 
     private let fileManager = FileManager.default
 
