@@ -217,8 +217,15 @@ pub extern "C" fn sidekite_iloader_install_ipa(
         let _ = isideload::init();
 
         let pairing_bytes = fs::read(&pair_str).map_err(|e| format!("读取配对文件失败: {e}"))?;
-        let pairing_file = PairingFile::from_bytes(&pairing_bytes)
-            .map_err(|e| format!("解析配对文件失败: {e}"))?;
+        let legacy_pairing = PairingFile::from_bytes(&pairing_bytes).ok();
+        let rp_pairing = if legacy_pairing.is_none() {
+            RpPairingFile::from_bytes(&pairing_bytes).ok()
+        } else {
+            None
+        };
+        if legacy_pairing.is_none() && rp_pairing.is_none() {
+            return Err("无法识别配对文件格式（既非 lockdownd PairingFile 也非 iOS 27 RpPairingFile）".to_string());
+        }
 
         let rt = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -262,6 +269,25 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                 ExtensionsBehaviorSelection::<fn(&[_]) -> std::future::Ready<_>>::Fixed(ExtensionsBehavior::ReuseMain),
                 true,
             );
+
+            let Some(pairing_file) = legacy_pairing else {
+                let udid_path = PathBuf::from(&pair_str).with_extension("udid");
+                let udid = fs::read_to_string(&udid_path).ok().map(|s| s.trim().to_string());
+                let (signed_path, _) = sideloader
+                    .sign_app(
+                        PathBuf::from(&ipa_str),
+                        None,
+                        None::<fn(f32) -> std::future::Ready<_>>,
+                        None,
+                        udid.as_deref(),
+                    )
+                    .await
+                    .map_err(|e| format!("Apple ID 签名失败: {e}"))?;
+                return Err(format!(
+                    "已使用 Apple ID 完成签名（产物位于 {}），但当前 iOS 27 本机配对生成的是 RpPairingFile，暂无法通过旧版 62078 端口安装；请切到「LiveContainer 容器」直接运行。",
+                    signed_path.display()
+                ));
+            };
 
             let candidates = [
                 std::net::IpAddr::V4(std::net::Ipv4Addr::new(10, 7, 0, 1)),
@@ -378,13 +404,16 @@ pub extern "C" fn sidekite_start_self_pairing(
             let socket = RpPairingSocket::new_device(stream);
             let mut host = PairableHost::new(socket, host_info);
 
-            host.accept(&mut pairing_file, move |pin| async move {
+            let peer = host.accept(&mut pairing_file, move |pin| async move {
                 if let Ok(pin_c) = CString::new(pin) {
                     on_pin_cb(ctx_addr as *mut c_void, pin_c.as_ptr());
                 }
             })
             .await
             .map_err(|e| format!("RemotePairing 握手失败: {e}"))?;
+
+            let udid_path = PathBuf::from(&out_path_str).with_extension("udid");
+            let _ = fs::write(&udid_path, &peer.remotepairing_udid);
 
             pairing_file
                 .write_to_file(&out_path_str)
