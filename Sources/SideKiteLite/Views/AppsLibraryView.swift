@@ -1,8 +1,16 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+private enum AppsSegment: String {
+    case localSigned
+    case liveContainer
+}
+
 struct AppsLibraryView: View {
     @EnvironmentObject var store: AppStoreState
+    @StateObject private var containerManager = LiveContainerManager()
+
+    @State private var segment: AppsSegment = .liveContainer
     @State private var showImporter = false
     @State private var errorMessage: String?
     @State private var selectedAppForSigning: ManagedApp?
@@ -14,33 +22,35 @@ struct AppsLibraryView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if store.apps.isEmpty {
-                    ContentUnavailableView(
-                        "暂无本地应用",
-                        systemImage: "tray.and.arrow.down",
-                        description: Text("点击右上角 + 导入本地 .ipa 文件进行签名与安装。\n已移除软件源、越狱源、App Store、TestFlight 与小莺助手。")
-                    )
+            VStack(spacing: 12) {
+                TopCapsulePicker(
+                    items: [
+                        ("LiveContainer 容器", .liveContainer),
+                        ("本地签名安装", .localSigned)
+                    ],
+                    selection: $segment
+                )
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+
+                if segment == .liveContainer {
+                    containerContent
                 } else {
-                    List {
-                        ForEach(store.apps) { app in
-                            AppRowView(app: app) {
-                                selectedAppForSigning = app
-                            }
-                        }
-                        .onDelete { offsets in
-                            offsets.map { store.apps[$0] }.forEach(store.deleteApp)
-                        }
-                    }
+                    localAppsContent
                 }
             }
-            .navigationTitle("本地应用")
+            .background(Color(uiColor: .systemGroupedBackground))
+            .navigationTitle("应用")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showImporter = true
                     } label: {
                         Image(systemName: "plus")
+                            .font(.system(size: 16, weight: .semibold))
+                            .frame(width: 32, height: 32)
+                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: Circle())
                     }
                 }
             }
@@ -53,7 +63,11 @@ struct AppsLibraryView: View {
                 case .success(let urls):
                     for url in urls {
                         do {
-                            try store.importIPA(from: url)
+                            if segment == .liveContainer {
+                                try containerManager.installIPAIntoContainer(from: url)
+                            } else {
+                                try store.importIPA(from: url)
+                            }
                         } catch {
                             errorMessage = error.localizedDescription
                         }
@@ -65,7 +79,7 @@ struct AppsLibraryView: View {
             .sheet(item: $selectedAppForSigning) { app in
                 SignSheetView(app: app)
             }
-            .alert("导入提示", isPresented: Binding(
+            .alert("提示", isPresented: Binding(
                 get: { errorMessage != nil },
                 set: { if !$0 { errorMessage = nil } }
             )) {
@@ -75,50 +89,121 @@ struct AppsLibraryView: View {
             }
         }
     }
-}
 
-private struct AppRowView: View {
-    let app: ManagedApp
-    let onSignTap: () -> Void
-
-    var body: some View {
-        HStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color.accentColor.opacity(0.15))
-                .frame(width: 48, height: 48)
-                .overlay {
-                    Image(systemName: "app.badge.checkmark")
-                        .foregroundStyle(.tint)
-                }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(app.displayName)
-                    .font(.headline)
-                Text("\(app.bundleID) · v\(app.version)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-
-                if let _ = app.expiresAt {
-                    Text(app.isExpired ? "签名已过期，请重新签名" : "剩余有效期：\(app.remainingDays) 天")
-                        .font(.caption2)
-                        .foregroundStyle(app.isExpired ? .red : .green)
-                } else {
-                    Text("未签名（仅本地导入）")
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
-                }
-            }
-
+    @ViewBuilder
+    private var containerContent: some View {
+        if containerManager.containers.isEmpty {
             Spacer()
-
-            Button(app.lastSignedAt == nil ? "签名" : "重签") {
-                onSignTap()
+            VStack(spacing: 12) {
+                Image(systemName: "shippingbox")
+                    .font(.system(size: 46, weight: .light))
+                    .foregroundStyle(.secondary)
+                Text("暂无容器应用")
+                    .font(.title3.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Text("点击右上角 + 导入 .ipa，免名额直接运行")
+                    .font(.footnote)
+                    .foregroundStyle(.tertiary)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
+            Spacer()
+        } else {
+            List {
+                Section {
+                    ForEach(containerManager.containers) { app in
+                        HStack(spacing: 12) {
+                            SideKiteIconBadge(systemName: "shippingbox.fill", color: .blue)
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(app.displayName)
+                                    .font(.body.weight(.semibold))
+                                Text("\(app.bundleID) · v\(app.version)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+
+                            Spacer()
+
+                            Button("启动") {
+                                containerManager.launchContainer(app)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .buttonBorderShape(.capsule)
+                            .controlSize(.small)
+                        }
+                        .padding(.vertical, 4)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button("删除", role: .destructive) {
+                                containerManager.deleteContainer(app)
+                            }
+                            Button("清数据") {
+                                containerManager.resetContainerData(app)
+                            }
+                            .tint(.orange)
+                        }
+                    }
+                } footer: {
+                    Text(containerManager.statusMessage)
+                }
+            }
+            .listStyle(.insetGrouped)
         }
-        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder
+    private var localAppsContent: some View {
+        if store.apps.isEmpty {
+            Spacer()
+            VStack(spacing: 12) {
+                Image(systemName: "square.stack.3d.up")
+                    .font(.system(size: 46, weight: .light))
+                    .foregroundStyle(.secondary)
+                Text("暂无本地应用")
+                    .font(.title3.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Text("点击右上角 + 导入 .ipa 进行本地签名安装")
+                    .font(.footnote)
+                    .foregroundStyle(.tertiary)
+            }
+            Spacer()
+        } else {
+            List {
+                ForEach(store.apps) { app in
+                    HStack(spacing: 12) {
+                        SideKiteIconBadge(systemName: "app.badge.checkmark", color: .indigo)
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(app.displayName)
+                                .font(.body.weight(.semibold))
+                            Text("\(app.bundleID) · v\(app.version)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+
+                            if app.expiresAt != nil {
+                                Text(app.isExpired ? "已过期" : "剩余 \(app.remainingDays) 天")
+                                    .font(.caption2)
+                                    .foregroundStyle(app.isExpired ? .red : .green)
+                            }
+                        }
+
+                        Spacer()
+
+                        Button(app.lastSignedAt == nil ? "签名" : "重签") {
+                            selectedAppForSigning = app
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.small)
+                    }
+                    .padding(.vertical, 4)
+                }
+                .onDelete { offsets in
+                    offsets.map { store.apps[$0] }.forEach(store.deleteApp)
+                }
+            }
+            .listStyle(.insetGrouped)
+        }
     }
 }
 
@@ -127,7 +212,6 @@ private struct SignSheetView: View {
     @Environment(\.dismiss) private var dismiss
 
     let app: ManagedApp
-
     @State private var selectedCertID: UUID?
     @State private var selectedProfileID: UUID?
     @State private var options = SigningOptions()
@@ -159,16 +243,16 @@ private struct SignSheetView: View {
                     }
                 }
 
-                Section("自定义参数（可选）") {
+                Section("自定义参数") {
                     TextField("修改显示名称（留空保持原样）", text: $options.customDisplayName)
                     TextField("修改 Bundle ID（留空保持原样）", text: $options.customBundleID)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    Toggle("启用文件共享（UIFileSharingEnabled）", isOn: $options.enableFileSharing)
-                    Toggle("签名后自动唤醒系统 OTA 安装", isOn: $options.autoInstallAfterSign)
+                    Toggle("启用文件共享", isOn: $options.enableFileSharing)
+                    Toggle("签名后自动唤醒 OTA 安装", isOn: $options.autoInstallAfterSign)
                 }
 
-                Section("任务状态") {
+                Section("状态") {
                     Text(store.signingState.descriptionText)
                         .font(.callout)
                         .foregroundStyle(.secondary)
@@ -181,7 +265,7 @@ private struct SignSheetView: View {
                     Button("关闭") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("开始签名") {
+                    Button("开始") {
                         guard let cert = store.certificates.first(where: { $0.id == selectedCertID }),
                               let prof = store.profiles.first(where: { $0.id == selectedProfileID }) else {
                             return

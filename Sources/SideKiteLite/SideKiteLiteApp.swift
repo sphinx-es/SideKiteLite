@@ -7,7 +7,6 @@ struct SideKiteLiteApp: App {
     init() {
         RenewalScheduler.shared.requestNotificationPermission()
         RenewalScheduler.shared.registerBackgroundTasks {
-            // 后台自动续期检查占位调度
             return true
         }
     }
@@ -30,49 +29,34 @@ struct SideKiteLiteApp: App {
             } else if ext == "mobileprovision" {
                 try? store.importProfile(from: url)
             }
-            return
-        }
-
-        // 处理来自 ShareImport 扩展的 sidekitelite://import?file=...
-        if url.scheme == AppConstants.urlScheme,
-           url.host == "import",
-           let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
-           let fileParam = comps.queryItems?.first(where: { $0.name == "file" })?.value {
-            let sharedURL = store.documentsDir.appendingPathComponent("SharedInbox").appendingPathComponent(fileParam)
-            if FileManager.default.fileExists(atPath: sharedURL.path) {
-                try? store.importIPA(from: sharedURL)
-            }
         }
     }
 }
 
 struct MainTabView: View {
+    @State private var selectedTab: MainTab = .apps
+
     var body: some View {
-        TabView {
-            AppsLibraryView()
-                .tabItem {
-                    Label("应用", systemImage: "square.stack.3d.up.fill")
+        ZStack(alignment: .bottom) {
+            Group {
+                switch selectedTab {
+                case .apps:
+                    AppsLibraryView()
+                case .signing:
+                    SigningView()
+                case .tools:
+                    ToolsView()
+                case .settings:
+                    SettingsView()
                 }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .bottom) {
+                Color.clear.frame(height: 76)
+            }
 
-            ContainerView()
-                .tabItem {
-                    Label("容器", systemImage: "shippingbox.fill")
-                }
-
-            SigningView()
-                .tabItem {
-                    Label("签名", systemImage: "signature")
-                }
-
-            ToolsView()
-                .tabItem {
-                    Label("工具", systemImage: "wrench.and.screwdriver.fill")
-                }
-
-            SettingsView()
-                .tabItem {
-                    Label("设置", systemImage: "gearshape.fill")
-                }
+            FloatingGlassTabBar(selectedTab: $selectedTab)
         }
+        .ignoresSafeArea(.keyboard)
     }
 }

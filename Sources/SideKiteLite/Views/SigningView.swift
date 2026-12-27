@@ -17,16 +17,54 @@ struct SigningView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    if store.certificates.isEmpty {
-                        Text("未导入 .p12 证书")
-                            .foregroundStyle(.secondary)
-                    } else {
+                Section("快捷导入") {
+                    Button {
+                        showP12Importer = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            SideKiteIconBadge(systemName: "key.fill", color: .blue)
+                            Text("导入 P12 签名证书")
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Text("\(store.certificates.count)")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    Button {
+                        showProfileImporter = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            SideKiteIconBadge(systemName: "doc.badge.gearshape.fill", color: .teal)
+                            Text("导入描述文件 (.mobileprovision)")
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Text("\(store.profiles.count)")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    Button {
+                        showAppleIDSheet = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            SideKiteIconBadge(systemName: "person.crop.circle.badge.checkmark", color: .indigo)
+                            Text("添加 Apple ID 续期账号")
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Text("\(store.accounts.count)")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                if !store.certificates.isEmpty {
+                    Section("已导入证书") {
                         ForEach(store.certificates) { cert in
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: 3) {
                                 Text(cert.commonName)
-                                    .font(.headline)
-                                Text("Team ID: \(cert.teamID) · 序列号: \(cert.serialNumber)")
+                                    .font(.body.weight(.medium))
+                                Text("Team: \(cert.teamID) · \(cert.serialNumber)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -36,30 +74,17 @@ struct SigningView: View {
                             store.saveState()
                         }
                     }
-                } header: {
-                    HStack {
-                        Text("P12 签名证书")
-                        Spacer()
-                        Button("导入 P12") { showP12Importer = true }
-                            .font(.caption)
-                    }
                 }
 
-                Section {
-                    if store.profiles.isEmpty {
-                        Text("未导入 .mobileprovision 描述文件")
-                            .foregroundStyle(.secondary)
-                    } else {
+                if !store.profiles.isEmpty {
+                    Section("已导入描述文件") {
                         ForEach(store.profiles) { prof in
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: 3) {
                                 Text(prof.name)
-                                    .font(.headline)
-                                Text("Team: \(prof.teamIdentifier) · 匹配: \(prof.bundleIDPattern)")
+                                    .font(.body.weight(.medium))
+                                Text("Team: \(prof.teamIdentifier) · \(prof.bundleIDPattern)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                Text(prof.isExpired ? "已过期" : "有效期至：\(prof.expirationDate.formatted(date: .abbreviated, time: .omitted))")
-                                    .font(.caption2)
-                                    .foregroundStyle(prof.isExpired ? .red : .green)
                             }
                         }
                         .onDelete { offsets in
@@ -67,25 +92,15 @@ struct SigningView: View {
                             store.saveState()
                         }
                     }
-                } header: {
-                    HStack {
-                        Text("描述文件 (.mobileprovision)")
-                        Spacer()
-                        Button("导入描述文件") { showProfileImporter = true }
-                            .font(.caption)
-                    }
                 }
 
-                Section {
-                    if store.accounts.isEmpty {
-                        Text("未添加 Apple ID 自签账号")
-                            .foregroundStyle(.secondary)
-                    } else {
+                if !store.accounts.isEmpty {
+                    Section("Apple ID 账号") {
                         ForEach(store.accounts) { acc in
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: 3) {
                                 Text(acc.appleID)
-                                    .font(.headline)
-                                Text("Anisette: \(acc.anisetteServerURL)")
+                                    .font(.body.weight(.medium))
+                                Text(acc.anisetteServerURL)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -95,16 +110,11 @@ struct SigningView: View {
                             store.saveState()
                         }
                     }
-                } header: {
-                    HStack {
-                        Text("Apple ID 自动续期账号")
-                        Spacer()
-                        Button("添加账号") { showAppleIDSheet = true }
-                            .font(.caption)
-                    }
                 }
             }
-            .navigationTitle("证书与账号")
+            .listStyle(.insetGrouped)
+            .navigationTitle("签名")
+            .navigationBarTitleDisplayMode(.inline)
             .fileImporter(
                 isPresented: $showP12Importer,
                 allowedContentTypes: [UTType(filenameExtension: "p12") ?? .data]
@@ -127,8 +137,8 @@ struct SigningView: View {
                     }
                 }
             }
-            .alert("输入 P12 证书密码", isPresented: $showPasswordAlert) {
-                SecureField("证书密码（无密码可留空）", text: $p12Password)
+            .alert("输入 P12 密码", isPresented: $showPasswordAlert) {
+                SecureField("无密码可留空", text: $p12Password)
                 Button("取消", role: .cancel) { pendingP12URL = nil }
                 Button("导入") {
                     guard let url = pendingP12URL else { return }
