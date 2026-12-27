@@ -163,13 +163,11 @@ final class SelfPairingManager: ObservableObject {
         do {
             let params = NWParameters.tcp
             params.allowLocalEndpointReuse = true
-            params.includePeerToPeer = true
 
             let newListener = try NWListener(using: params)
             newListener.service = NWListener.Service(
                 name: serviceID,
                 type: "_remotepairing-pairable-host._tcp",
-                domain: "local",
                 txtRecord: record
             )
             self.listener = newListener
@@ -179,7 +177,9 @@ final class SelfPairingManager: ObservableObject {
                     guard let self, let newListener, self.listener === newListener else { return }
                     switch state {
                     case .ready:
-                        self.statusText = "广播已就绪：请打开「设置 → 隐私与安全性 → 开发者模式 → 其他设备」选择 SideKiteLite"
+                        self.statusText = "广播已就绪（\(serviceID.prefix(6))）：请打开「设置 → 隐私与安全性 → 开发者模式 → 其他设备」"
+                    case .waiting(let err):
+                        self.statusText = "广播等待中：\(err.localizedDescription)"
                     case .failed(let err):
                         self.statusText = "广播失败：\(err.localizedDescription)"
                         self.stopSelfPairing()
