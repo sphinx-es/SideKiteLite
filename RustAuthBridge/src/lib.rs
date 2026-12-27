@@ -362,7 +362,8 @@ pub extern "C" fn sidekite_start_self_pairing(
             let mut pairing_file = RpPairingFile::generate(&name_str);
             let host_info = PairableHostInfo::generate(&name_str, "Mac17,7");
             let service_id = pairing_file.identifier.clone();
-            let txt_map = host_info.mdns_txt_records(&service_id);
+            let txt_map: std::collections::BTreeMap<String, String> =
+                host_info.mdns_txt_records(&service_id).into_iter().collect();
             let txt_json = serde_json::to_string(&txt_map).unwrap_or_else(|_| "{}".to_string());
 
             let sid_c = CString::new(service_id).unwrap();
