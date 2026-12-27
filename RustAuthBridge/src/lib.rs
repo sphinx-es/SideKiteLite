@@ -260,8 +260,32 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                 true,
             );
 
+            let candidates = [
+                std::net::IpAddr::V4(std::net::Ipv4Addr::new(10, 7, 0, 1)),
+                std::net::IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, 1)),
+            ];
+            let mut chosen_ip = candidates[0];
+            let mut probe_errs = Vec::new();
+            let mut found = false;
+            for ip in candidates {
+                let sock = std::net::SocketAddr::new(ip, 62078);
+                match std::net::TcpStream::connect_timeout(&sock, std::time::Duration::from_secs(2)) {
+                    Ok(_) => {
+                        chosen_ip = ip;
+                        found = true;
+                        break;
+                    }
+                    Err(e) => {
+                        probe_errs.push(format!("{sock}: {e}"));
+                    }
+                }
+            }
+            if !found {
+                return Err(format!("无法连接本机 lockdownd 端口 62078（{}）。请确认 LocalDevVPN 已真正连接。", probe_errs.join("; ")));
+            }
+
             let tcp_provider = TcpProvider {
-                addr: std::net::IpAddr::V4(std::net::Ipv4Addr::new(10, 7, 0, 1)),
+                addr: chosen_ip,
                 scope_id: None,
                 pairing_file,
                 label: "SideKiteLite".to_string(),
