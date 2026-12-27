@@ -19,13 +19,13 @@ targets:
     platform: iOS
     sources:
       - path: Sources/SideKiteLite
-    info:
-      path: Config/Info.plist
     entitlements:
       path: Config/SideKiteLite.entitlements
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.zhosix.sidekite.lite
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Config/Info.plist
         SWIFT_OBJC_BRIDGING_HEADER: Sources/SideKiteLite/Runtime/SideKiteLite-Bridging-Header.h
 
   SideKiteShareImport:
