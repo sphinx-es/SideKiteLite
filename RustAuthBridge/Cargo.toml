@@ -8,7 +8,7 @@ name = "sidekite_auth_bridge"
 crate-type = ["staticlib"]
 
 [dependencies]
-isideload = { version = "1.0.2", default-features = false, features = ["tokio-mt"] }
+isideload = { version = "1.0.2", default-features = false, features = ["install", "tokio-mt"] }
 tokio = { version = "1", features = ["rt-multi-thread"] }
 rootcause = "0.13.0"
 serde = { version = "1", features = ["derive"] }
