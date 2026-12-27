@@ -35,13 +35,11 @@ final class SelfPairingManager: ObservableObject {
 
         do {
             let params = NWParameters.tcp
-            params.includePeerToPeer = true
             let newListener = try NWListener(using: params)
             let txt = NWTXTRecord(["name": "SideKiteLite", "ver": "1"])
             newListener.service = NWListener.Service(
                 name: "SideKiteLite",
                 type: "_remotepairing-pairable-host._tcp",
-                domain: "local.",
                 txtRecord: txt
             )
 
