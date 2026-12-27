@@ -19,6 +19,8 @@ targets:
     platform: iOS
     sources:
       - path: Sources/SideKiteLite
+      - path: Resources
+        buildPhase: resources
     entitlements:
       path: Config/SideKiteLite.entitlements
     settings:
