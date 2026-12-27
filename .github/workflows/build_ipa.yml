@@ -1,0 +1,46 @@
+name: 构建 SideKite Lite IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 XcodeGen
+        run: brew install xcodegen
+
+      - name: 生成 Xcode 工程
+        run: xcodegen generate
+
+      - name: 编译无签名 App (arm64)
+        run: |
+          xcodebuild \
+            -project SideKiteLite.xcodeproj \
+            -scheme SideKiteLite \
+            -configuration Release \
+            -sdk iphoneos \
+            -arch arm64 \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CONFIGURATION_BUILD_DIR="$PWD/build/Release-iphoneos" \
+            build
+
+      - name: 打包为未签名 IPA
+        run: |
+          mkdir -p build/Payload
+          cp -R build/Release-iphoneos/SideKiteLite.app build/Payload/
+          cd build
+          zip -r SideKiteLite_Unsigned.ipa Payload
+
+      - name: 上传 IPA 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: SideKiteLite_Unsigned_IPA
+          path: build/SideKiteLite_Unsigned.ipa

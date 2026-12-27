@@ -1,0 +1,57 @@
+name: SideKiteLite
+options:
+  bundleIdPrefix: com.zhosix.sidekite.lite
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+  defaultConfig: Release
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+
+targets:
+    SideKiteLite:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/SideKiteLite
+    info:
+      path: Config/Info.plist
+    entitlements:
+      path: Config/SideKiteLite.entitlements
+    settings:
+      base:
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/SideKiteLite/Runtime/SideKiteLite-Bridging-Header.h
+    dependencies:
+      - target: SideKiteShareImport
+      - target: SideKiteRenewalControl
+
+  SideKiteShareImport:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Extensions/ShareImport
+    info:
+      path: Extensions/ShareImport/Info.plist
+    entitlements:
+      path: Extensions/ShareImport/ShareImport.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zhosix.sidekite.lite.share
+
+  SideKiteRenewalControl:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Extensions/RenewalControl
+    info:
+      path: Extensions/RenewalControl/Info.plist
+    entitlements:
+      path: Extensions/RenewalControl/RenewalControl.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zhosix.sidekite.lite.renewal

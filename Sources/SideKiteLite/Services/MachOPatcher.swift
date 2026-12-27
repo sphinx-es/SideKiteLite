@@ -1,0 +1,135 @@
+import Foundation
+
+enum MachOPatcherError: LocalizedError {
+    case fileTooSmall
+    case unsupportedMagic(UInt32)
+    case arm64SliceNotFound
+    case notExecutableOrAlreadyDylib(UInt32)
+
+    var errorDescription: String? {
+        switch self {
+        case .fileTooSmall: return "Mach-O 二进制文件体积过小或已损坏"
+        case .unsupportedMagic(let m): return String(format: "不支持的 Mach-O 魔数: 0x%08X", m)
+        case .arm64SliceNotFound: return "Fat 二进制中未找到 ARM64 架构切片"
+        case .notExecutableOrAlreadyDylib(let t): return String(format: "目标文件类型非 MH_EXECUTE (当前: 0x%X)", t)
+        }
+    }
+}
+
+struct MachOPatchResult {
+    let wasAlreadyDylib: Bool
+    let entryOffset: UInt64
+    let patchedSliceOffset: Int
+}
+
+/// 将 iOS 可执行文件（MH_EXECUTE）转换为可被 dlopen 加载的动态库（MH_DYLIB）
+final class MachOPatcher {
+    private static let mhMagic64: UInt32 = 0xFEEDFACF
+    private static let fatMagic: UInt32 = 0xCAFEBABE
+    private static let fatCigam: UInt32 = 0xBEBAFECA
+    private static let cpuTypeArm64: UInt32 = 0x0100000C
+    private static let mhExecute: UInt32 = 0x2
+    private static let mhDylib: UInt32 = 0x6
+    private static let lcSegment64: UInt32 = 0x19
+    private static let lcMain: UInt32 = 0x80000028
+
+    static func patchExecutableToDylib(at binaryURL: URL) throws -> MachOPatchResult {
+        var data = try Data(contentsOf: binaryURL)
+        guard data.count >= 32 else { throw MachOPatcherError.fileTooSmall }
+
+        let magic = readUInt32(data, at: 0)
+        var sliceOffset = 0
+
+        if magic == fatMagic || magic == fatCigam {
+            let isBigEndian = (magic == fatCigam)
+            let nfatArch = Int(readUInt32(data, at: 4, bigEndian: isBigEndian))
+            var foundOffset: Int?
+            for i in 0..<nfatArch {
+                let archBase = 8 + i * 20
+                guard archBase + 20 <= data.count else { break }
+                let cpuType = readUInt32(data, at: archBase, bigEndian: isBigEndian)
+                if cpuType == cpuTypeArm64 {
+                    foundOffset = Int(readUInt32(data, at: archBase + 8, bigEndian: isBigEndian))
+                    break
+                }
+            }
+            guard let offset = foundOffset else { throw MachOPatcherError.arm64SliceNotFound }
+            sliceOffset = offset
+        }
+
+        guard sliceOffset + 32 <= data.count else { throw MachOPatcherError.fileTooSmall }
+        let sliceMagic = readUInt32(data, at: sliceOffset)
+        guard sliceMagic == mhMagic64 else {
+            throw MachOPatcherError.unsupportedMagic(sliceMagic)
+        }
+
+        let fileType = readUInt32(data, at: sliceOffset + 12)
+        if fileType == mhDylib {
+            return MachOPatchResult(wasAlreadyDylib: true, entryOffset: 0, patchedSliceOffset: sliceOffset)
+        }
+        guard fileType == mhExecute else {
+            throw MachOPatcherError.notExecutableOrAlreadyDylib(fileType)
+        }
+
+        // 1. 将 mach_header_64.filetype (offset +0x0C) 修改为 MH_DYLIB (0x6)
+        writeUInt32(mhDylib, to: &data, at: sliceOffset + 12)
+
+        // 2. 遍历 Load Commands，修正 __PAGEZERO 并提取 LC_MAIN 入口偏移
+        let ncmds = Int(readUInt32(data, at: sliceOffset + 16))
+        var cmdOffset = sliceOffset + 32
+        var entryOffset: UInt64 = 0
+
+        for _ in 0..<ncmds {
+            guard cmdOffset + 8 <= data.count else { break }
+            let cmd = readUInt32(data, at: cmdOffset)
+            let cmdSize = Int(readUInt32(data, at: cmdOffset + 4))
+            guard cmdSize >= 8, cmdOffset + cmdSize <= data.count else { break }
+
+            if cmd == lcSegment64 && cmdSize >= 72 {
+                let segNameData = data.subdata(in: (cmdOffset + 8)..<(cmdOffset + 24))
+                let segName = String(data: segNameData, encoding: .utf8)?.trimmingCharacters(in: CharacterSet(charactersIn: "\0")) ?? ""
+                if segName == "__PAGEZERO" {
+                    // 将 __PAGEZERO 重命名为 __DYLIBZER 并将 vmsize 归零，防止 dlopen 因 4GB 保留区失败
+                    let replacement = "__DYLIBZER\0\0\0\0\0\0".data(using: .utf8)!
+                    data.replaceSubrange((cmdOffset + 8)..<(cmdOffset + 24), with: replacement)
+                    writeUInt64(0, to: &data, at: cmdOffset + 32) // vmsize = 0
+                }
+            } else if cmd == lcMain && cmdSize >= 16 {
+                entryOffset = readUInt64(data, at: cmdOffset + 8)
+            }
+
+            cmdOffset += cmdSize
+        }
+
+        try data.write(to: binaryURL, options: .atomic)
+        return MachOPatchResult(wasAlreadyDylib: false, entryOffset: entryOffset, patchedSliceOffset: sliceOffset)
+    }
+
+    private static func readUInt32(_ data: Data, at offset: Int, bigEndian: Bool = false) -> UInt32 {
+        let b0 = UInt32(data[offset])
+        let b1 = UInt32(data[offset + 1])
+        let b2 = UInt32(data[offset + 2])
+        let b3 = UInt32(data[offset + 3])
+        return bigEndian
+            ? ((b0 << 24) | (b1 << 16) | (b2 << 8) | b3)
+            : (b0 | (b1 << 8) | (b2 << 16) | (b3 << 24))
+    }
+
+    private static func readUInt64(_ data: Data, at offset: Int) -> UInt64 {
+        let lo = UInt64(readUInt32(data, at: offset))
+        let hi = UInt64(readUInt32(data, at: offset + 4))
+        return lo | (hi << 32)
+    }
+
+    private static func writeUInt32(_ value: UInt32, to data: inout Data, at offset: Int) {
+        data[offset] = UInt8(value & 0xFF)
+        data[offset + 1] = UInt8((value >> 8) & 0xFF)
+        data[offset + 2] = UInt8((value >> 16) & 0xFF)
+        data[offset + 3] = UInt8((value >> 24) & 0xFF)
+    }
+
+    private static func writeUInt64(_ value: UInt64, to data: inout Data, at offset: Int) {
+        writeUInt32(UInt32(value & 0xFFFFFFFF), to: &data, at: offset)
+        writeUInt32(UInt32((value >> 32) & 0xFFFFFFFF), to: &data, at: offset + 4)
+    }
+}
