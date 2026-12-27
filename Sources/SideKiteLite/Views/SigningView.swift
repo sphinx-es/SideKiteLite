@@ -12,12 +12,33 @@ struct SigningView: View {
 
     @State private var showAppleIDSheet = false
     @State private var appleIDInput = ""
+    @State private var applePasswordInput = ""
     @State private var anisetteInput = "https://ani.sidestore.io"
+    @State private var twoFactorCode = ""
+    @State private var needsTwoFactor = false
+    @State private var isAuthenticating = false
+    @State private var authStatusText = ""
 
     var body: some View {
         NavigationStack {
             List {
-                Section("快捷导入") {
+                Section("账号与证书") {
+                    Button {
+                        authStatusText = ""
+                        needsTwoFactor = false
+                        twoFactorCode = ""
+                        showAppleIDSheet = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            SideKiteIconBadge(systemName: "person.crop.circle.badge.checkmark", color: .indigo)
+                            Text("登录 Apple ID 账号")
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Text("\(store.accounts.count)")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
                     Button {
                         showP12Importer = true
                     } label: {
@@ -43,23 +64,41 @@ struct SigningView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                }
 
-                    Button {
-                        showAppleIDSheet = true
-                    } label: {
-                        HStack(spacing: 12) {
-                            SideKiteIconBadge(systemName: "person.crop.circle.badge.checkmark", color: .indigo)
-                            Text("添加 Apple ID 续期账号")
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            Text("\(store.accounts.count)")
-                                .foregroundStyle(.secondary)
+                if !store.accounts.isEmpty {
+                    Section("已登录 Apple ID") {
+                        ForEach(store.accounts) { acc in
+                            HStack(spacing: 12) {
+                                SideKiteIconBadge(systemName: "checkmark.seal.fill", color: .green)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(acc.appleID)
+                                        .font(.body.weight(.semibold))
+                                    Text("\(acc.teamName) · \(acc.anisetteServerURL)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                    if let date = acc.lastAuthenticatedAt {
+                                        Text("已验证：\(date.formatted(date: .abbreviated, time: .shortened))")
+                                            .font(.caption2)
+                                            .foregroundStyle(.green)
+                                    }
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                        .onDelete { offsets in
+                            for idx in offsets {
+                                AppleIDAuthService.shared.deletePasswordFromKeychain(account: store.accounts[idx].appleID)
+                            }
+                            store.accounts.remove(atOffsets: offsets)
+                            store.saveState()
                         }
                     }
                 }
 
                 if !store.certificates.isEmpty {
-                    Section("已导入证书") {
+                    Section("已导入 P12 证书") {
                         ForEach(store.certificates) { cert in
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(cert.commonName)
@@ -89,24 +128,6 @@ struct SigningView: View {
                         }
                         .onDelete { offsets in
                             store.profiles.remove(atOffsets: offsets)
-                            store.saveState()
-                        }
-                    }
-                }
-
-                if !store.accounts.isEmpty {
-                    Section("Apple ID 账号") {
-                        ForEach(store.accounts) { acc in
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(acc.appleID)
-                                    .font(.body.weight(.medium))
-                                Text(acc.anisetteServerURL)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .onDelete { offsets in
-                            store.accounts.remove(atOffsets: offsets)
                             store.saveState()
                         }
                     }
@@ -153,34 +174,66 @@ struct SigningView: View {
             .sheet(isPresented: $showAppleIDSheet) {
                 NavigationStack {
                     Form {
-                        TextField("Apple ID 邮箱", text: $appleIDInput)
-                            .keyboardType(.emailAddress)
-                            .textInputAutocapitalization(.never)
-                        TextField("Anisette 服务器地址", text: $anisetteInput)
-                            .textInputAutocapitalization(.never)
+                        Section("Apple ID 凭据") {
+                            TextField("Apple ID 邮箱", text: $appleIDInput)
+                                .keyboardType(.emailAddress)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            SecureField("Apple ID 密码", text: $applePasswordInput)
+                        }
+
+                        Section("Anisette 验证服务器") {
+                            TextField("Anisette URL", text: $anisetteInput)
+                                .keyboardType(.URL)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            HStack(spacing: 8) {
+                                Button("ani.sidestore.io") {
+                                    anisetteInput = "https://ani.sidestore.io"
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                Button("anisette.sidestore.io") {
+                                    anisetteInput = "https://anisette.sidestore.io"
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                        }
+
+                        if needsTwoFactor {
+                            Section("双重认证（2FA）") {
+                                TextField("输入 6 位验证码", text: $twoFactorCode)
+                                    .keyboardType(.numberPad)
+                            }
+                        }
+
+                        if !authStatusText.isEmpty {
+                            Section("登录状态") {
+                                HStack(spacing: 8) {
+                                    if isAuthenticating {
+                                        ProgressView()
+                                    }
+                                    Text(authStatusText)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
                     }
-                    .navigationTitle("添加签名账号")
+                    .navigationTitle("登录 Apple ID")
+                    .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("取消") { showAppleIDSheet = false }
                         }
                         ToolbarItem(placement: .confirmationAction) {
-                            Button("保存") {
-                                let acc = AppleSigningAccount(
-                                    id: UUID(),
-                                    appleID: appleIDInput,
-                                    teamID: "PERSONAL",
-                                    teamName: "Personal Team",
-                                    anisetteServerURL: anisetteInput,
-                                    lastAuthenticatedAt: Date(),
-                                    isFreeAccount: true
-                                )
-                                store.accounts.append(acc)
-                                store.saveState()
-                                appleIDInput = ""
-                                showAppleIDSheet = false
+                            Button(isAuthenticating ? "登录中..." : "登录") {
+                                Task {
+                                    await performAppleIDLogin()
+                                }
                             }
-                            .disabled(appleIDInput.isEmpty)
+                            .disabled(appleIDInput.isEmpty || applePasswordInput.isEmpty || isAuthenticating)
                         }
                     }
                 }
@@ -193,6 +246,35 @@ struct SigningView: View {
             } message: {
                 Text(errorMessage ?? "")
             }
+        }
+    }
+
+    private func performAppleIDLogin() async {
+        isAuthenticating = true
+        authStatusText = "正在获取 Anisette 设备指纹并连接 Apple GSA..."
+        defer { isAuthenticating = false }
+
+        do {
+            let account = try await AppleIDAuthService.shared.authenticate(
+                appleID: appleIDInput,
+                password: applePasswordInput,
+                anisetteServerURL: anisetteInput,
+                twoFactorCode: needsTwoFactor ? twoFactorCode : nil
+            )
+            store.accounts.removeAll { $0.appleID == account.appleID }
+            store.accounts.insert(account, at: 0)
+            store.saveState()
+            appleIDInput = ""
+            applePasswordInput = ""
+            twoFactorCode = ""
+            needsTwoFactor = false
+            authStatusText = "登录成功"
+            showAppleIDSheet = false
+        } catch AppleAuthError.twoFactorRequired {
+            needsTwoFactor = true
+            authStatusText = "请输入受信任设备上收到的 6 位验证码后再次点击登录"
+        } catch {
+            authStatusText = error.localizedDescription
         }
     }
 }
