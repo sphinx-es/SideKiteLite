@@ -193,8 +193,8 @@ struct SigningView: View {
                                 }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
-                                Button("anisette.sidestore.io") {
-                                    anisetteInput = "https://anisette.sidestore.io"
+                                Button("ansk.zhosix.com") {
+                                    anisetteInput = "https://ansk.zhosix.com"
                                 }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
