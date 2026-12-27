@@ -152,6 +152,21 @@ final class AppleIDAuthService {
         SecItemAdd(newItem as CFDictionary, nil)
     }
 
+    func loadPasswordFromKeychain(account: String) -> String? {
+        let service = "com.zhosix.sidekite.lite.appleid"
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess, let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
     func deletePasswordFromKeychain(account: String) {
         let service = "com.zhosix.sidekite.lite.appleid"
         let query: [String: Any] = [

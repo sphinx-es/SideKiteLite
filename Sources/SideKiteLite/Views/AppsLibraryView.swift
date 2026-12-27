@@ -212,9 +212,19 @@ private struct SignSheetView: View {
     @Environment(\.dismiss) private var dismiss
 
     let app: ManagedApp
+    @State private var useAppleID = true
+    @State private var selectedAccountID: UUID?
     @State private var selectedCertID: UUID?
     @State private var selectedProfileID: UUID?
     @State private var options = SigningOptions()
+
+    private var canStartSigning: Bool {
+        if useAppleID {
+            return selectedAccountID != nil
+        } else {
+            return selectedCertID != nil && selectedProfileID != nil
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -225,19 +235,38 @@ private struct SignSheetView: View {
                     LabeledContent("版本", value: "\(app.version) (\(app.buildNumber))")
                 }
 
-                Section("签名凭据") {
-                    if store.certificates.isEmpty || store.profiles.isEmpty {
-                        Text("请先在「签名」页导入 .p12 证书与 .mobileprovision 描述文件")
-                            .foregroundStyle(.red)
-                    } else {
-                        Picker("P12 证书", selection: $selectedCertID) {
-                            ForEach(store.certificates) { cert in
-                                Text(cert.commonName).tag(Optional(cert.id))
+                Section("签名方式") {
+                    Picker("凭据类型", selection: $useAppleID) {
+                        Text("已登录 Apple ID（免 P12）").tag(true)
+                        Text("手动 P12 + 描述文件").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+
+                    if useAppleID {
+                        if store.accounts.isEmpty {
+                            Text("请先在「签名」页登录 Apple ID 账号")
+                                .foregroundStyle(.red)
+                        } else {
+                            Picker("Apple ID 账号", selection: $selectedAccountID) {
+                                ForEach(store.accounts) { acc in
+                                    Text("\(acc.appleID) (\(acc.teamID))").tag(Optional(acc.id))
+                                }
                             }
                         }
-                        Picker("描述文件", selection: $selectedProfileID) {
-                            ForEach(store.profiles) { prof in
-                                Text("\(prof.name) (\(prof.teamIdentifier))").tag(Optional(prof.id))
+                    } else {
+                        if store.certificates.isEmpty || store.profiles.isEmpty {
+                            Text("请先在「签名」页导入 .p12 证书与 .mobileprovision 描述文件")
+                                .foregroundStyle(.red)
+                        } else {
+                            Picker("P12 证书", selection: $selectedCertID) {
+                                ForEach(store.certificates) { cert in
+                                    Text(cert.commonName).tag(Optional(cert.id))
+                                }
+                            }
+                            Picker("描述文件", selection: $selectedProfileID) {
+                                ForEach(store.profiles) { prof in
+                                    Text("\(prof.name) (\(prof.teamIdentifier))").tag(Optional(prof.id))
+                                }
                             }
                         }
                     }
@@ -266,20 +295,23 @@ private struct SignSheetView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("开始") {
-                        guard let cert = store.certificates.first(where: { $0.id == selectedCertID }),
-                              let prof = store.profiles.first(where: { $0.id == selectedProfileID }) else {
-                            return
-                        }
                         Task {
-                            await store.signAndInstall(app: app, certificate: cert, profile: prof, options: options)
+                            if useAppleID, let acc = store.accounts.first(where: { $0.id == selectedAccountID }) {
+                                await store.signAndInstallWithAppleID(app: app, account: acc, options: options)
+                            } else if let cert = store.certificates.first(where: { $0.id == selectedCertID }),
+                                      let prof = store.profiles.first(where: { $0.id == selectedProfileID }) {
+                                await store.signAndInstall(app: app, certificate: cert, profile: prof, options: options)
+                            }
                         }
                     }
-                    .disabled(selectedCertID == nil || selectedProfileID == nil)
+                    .disabled(!canStartSigning)
                 }
             }
             .onAppear {
+                selectedAccountID = store.accounts.first?.id
                 selectedCertID = store.certificates.first?.id
                 selectedProfileID = store.profiles.first?.id
+                useAppleID = !store.accounts.isEmpty || (store.certificates.isEmpty && store.profiles.isEmpty)
             }
         }
     }
