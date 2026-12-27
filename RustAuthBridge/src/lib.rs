@@ -7,7 +7,7 @@ use isideload::anisette::remote_v3::{DEFAULT_ANISETTE_V3_URL, RemoteV3AnisettePr
 use isideload::auth::apple_account::{
     AppleAccount, TwoFactorCallbackParams, TwoFactorCallbackResponse,
 };
-use isideload::dev::DeveloperSession;
+use isideload::dev::developer_session::DeveloperSession;
 use isideload::util::storage::SideloadingStorage;
 use rootcause::prelude::*;
 
@@ -117,7 +117,7 @@ pub extern "C" fn sidekite_iloader_login(
         let provider = RemoteV3AnisetteProvider::new(&ani_str, storage, "000000000000".to_string())
             .map_err(|e| format!("{e}"))?;
 
-        let account = AppleAccount::builder(&email_str)
+        let mut account = AppleAccount::builder(&email_str)
             .anisette_provider(provider)
             .login(&password_str, move |_params: TwoFactorCallbackParams| async move {
                 let code_ptr = two_factor_cb(ctx_addr as *mut c_void);
@@ -137,7 +137,7 @@ pub extern "C" fn sidekite_iloader_login(
         let mut team_id = "PERSONAL".to_string();
         let mut team_name = "Personal Team".to_string();
 
-        if let Ok(mut dev) = DeveloperSession::from_account(&account).await {
+        if let Ok(mut dev) = DeveloperSession::from_account(&mut account).await {
             if let Ok(teams) = dev.list_teams().await {
                 if let Some(first) = teams.first() {
                     team_id = first.team_id.clone();
