@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Network
 import UIKit
@@ -97,6 +98,8 @@ final class SelfPairingManager: ObservableObject {
     private var relay: PairingRelayPipe?
     private var rustPort: UInt16 = 0
     private var bgTaskID: UIBackgroundTaskIdentifier = .invalid
+    private var audioEngine: AVAudioEngine?
+    private var playerNode: AVAudioPlayerNode?
 
     func startSelfPairing(saveDestination: URL, onSaved: @escaping (String) -> Void) {
         stopSelfPairing()
@@ -106,6 +109,7 @@ final class SelfPairingManager: ObservableObject {
         pairingCode = ""
         statusText = "正在启动 PairableHost 引擎..."
 
+        startSilentAudioKeepAlive()
         bgTaskID = UIApplication.shared.beginBackgroundTask(withName: "SelfPairingBonjour") { [weak self] in
             Task { @MainActor in
                 self?.endBackgroundTaskIfNeeded()
@@ -229,7 +233,40 @@ final class SelfPairingManager: ObservableObject {
         old?.cancel()
         rustPort = 0
         isPairing = false
+        stopSilentAudioKeepAlive()
         endBackgroundTaskIfNeeded()
+    }
+
+    private func startSilentAudioKeepAlive() {
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try session.setActive(true)
+
+            let engine = AVAudioEngine()
+            let player = AVAudioPlayerNode()
+            engine.attach(player)
+
+            let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
+            engine.connect(player, to: engine.mainMixerNode, format: format)
+
+            if let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44100) {
+                buffer.frameLength = 44100
+                try engine.start()
+                player.scheduleBuffer(buffer, at: nil, options: .loops)
+                player.play()
+                self.audioEngine = engine
+                self.playerNode = player
+            }
+        } catch {}
+    }
+
+    private func stopSilentAudioKeepAlive() {
+        playerNode?.stop()
+        audioEngine?.stop()
+        playerNode = nil
+        audioEngine = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     func stopSelfPairing() {
