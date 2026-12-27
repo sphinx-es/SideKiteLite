@@ -3,12 +3,15 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 typedef const char * _Nullable (*SideKiteTwoFactorFn)(void * _Nullable ctx);
+typedef void (*SideKitePairingReadyFn)(void * _Nullable ctx, uint16_t port, const char * _Nonnull service_id, const char * _Nonnull txt_json);
+typedef void (*SideKitePairingPinFn)(void * _Nullable ctx, const char * _Nonnull pin);
 
 char * _Nullable sidekite_iloader_login(
     const char * _Nonnull email,
@@ -29,6 +32,15 @@ bool sidekite_iloader_install_ipa(
     const char * _Nonnull pairing_path,
     SideKiteTwoFactorFn _Nonnull two_factor_cb,
     void * _Nullable two_factor_ctx,
+    char * _Nullable * _Nullable out_error
+);
+
+bool sidekite_start_self_pairing(
+    const char * _Nullable host_name,
+    const char * _Nonnull out_pairing_path,
+    SideKitePairingReadyFn _Nonnull on_ready_cb,
+    SideKitePairingPinFn _Nonnull on_pin_cb,
+    void * _Nullable ctx,
     char * _Nullable * _Nullable out_error
 );
 

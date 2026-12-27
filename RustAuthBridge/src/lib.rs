@@ -14,9 +14,12 @@ use isideload::sideload::sideloader::Sideloader;
 use isideload::util::storage::SideloadingStorage;
 use idevice::pairing_file::PairingFile;
 use idevice::provider::TcpProvider;
+use idevice::remote_pairing::{PairableHost, PairableHostInfo, RpPairingFile, RpPairingSocket};
 use rootcause::prelude::*;
 
 pub type TwoFactorFn = extern "C" fn(ctx: *mut c_void) -> *const c_char;
+pub type PairingReadyFn = extern "C" fn(ctx: *mut c_void, port: u16, service_id: *const c_char, txt_json: *const c_char);
+pub type PairingPinFn = extern "C" fn(ctx: *mut c_void, pin: *const c_char);
 
 struct IosFileStorage {
     dir: PathBuf,
@@ -316,6 +319,92 @@ pub extern "C" fn sidekite_iloader_install_ipa(
         Err(_) => {
             if !out_error.is_null() {
                 unsafe { *out_error = to_cstring_ptr("Rust 安装过程发生内部异常"); }
+            }
+            false
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sidekite_start_self_pairing(
+    host_name: *const c_char,
+    out_pairing_path: *const c_char,
+    on_ready_cb: PairingReadyFn,
+    on_pin_cb: PairingPinFn,
+    ctx: *mut c_void,
+    out_error: *mut *mut c_char,
+) -> bool {
+    let name_str = if host_name.is_null() {
+        "SideKiteLite".to_string()
+    } else {
+        unsafe { CStr::from_ptr(host_name) }.to_string_lossy().into_owned()
+    };
+    let out_path_str = unsafe { CStr::from_ptr(out_pairing_path) }.to_string_lossy().into_owned();
+    let ctx_addr = ctx as usize;
+
+    let guarded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<(), String> {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| format!("Tokio init failed: {e}"))?;
+
+        rt.block_on(async move {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .map_err(|e| format!("绑定本地配对端口失败: {e}"))?;
+            let port = listener
+                .local_addr()
+                .map_err(|e| format!("读取端口失败: {e}"))?
+                .port();
+
+            let mut pairing_file = RpPairingFile::generate(&name_str);
+            let host_info = PairableHostInfo::generate(&name_str, "Mac17,7");
+            let service_id = pairing_file.identifier.clone();
+            let txt_map = host_info.mdns_txt_records(&service_id);
+            let txt_json = serde_json::to_string(&txt_map).unwrap_or_else(|_| "{}".to_string());
+
+            let sid_c = CString::new(service_id).unwrap();
+            let txt_c = CString::new(txt_json).unwrap();
+            on_ready_cb(ctx_addr as *mut c_void, port, sid_c.as_ptr(), txt_c.as_ptr());
+
+            let (stream, _peer_addr) = listener
+                .accept()
+                .await
+                .map_err(|e| format!("等待系统配对连接失败: {e}"))?;
+
+            let socket = RpPairingSocket::new_device(stream);
+            let mut host = PairableHost::new(socket, host_info);
+
+            host.accept(&mut pairing_file, move |pin| async move {
+                if let Ok(pin_c) = CString::new(pin) {
+                    on_pin_cb(ctx_addr as *mut c_void, pin_c.as_ptr());
+                }
+            })
+            .await
+            .map_err(|e| format!("RemotePairing 握手失败: {e}"))?;
+
+            pairing_file
+                .write_to_file(&out_path_str)
+                .await
+                .map_err(|e| format!("写入配对文件失败: {e}"))?;
+
+            Ok(())
+        })
+    }));
+
+    match guarded {
+        Ok(Ok(())) => true,
+        Ok(Err(err_str)) => {
+            if !out_error.is_null() {
+                unsafe { *out_error = to_cstring_ptr(&err_str); }
+            }
+            false
+        }
+        Err(_) => {
+            if !out_error.is_null() {
+                unsafe { *out_error = to_cstring_ptr("Rust 自配对过程发生内部异常"); }
             }
             false
         }
