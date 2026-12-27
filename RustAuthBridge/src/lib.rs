@@ -7,7 +7,7 @@ use isideload::anisette::remote_v3::{DEFAULT_ANISETTE_V3_URL, RemoteV3AnisettePr
 use isideload::auth::apple_account::{
     AppleAccount, TwoFactorCallbackParams, TwoFactorCallbackResponse,
 };
-use isideload::dev::developer_session::DeveloperSession;
+use isideload::dev::developer_session::{DeveloperSession, TeamsApi};
 use isideload::util::storage::SideloadingStorage;
 use rootcause::prelude::*;
 
