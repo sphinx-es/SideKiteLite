@@ -25,10 +25,8 @@ targets:
       path: Config/SideKiteLite.entitlements
     settings:
       base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zhosix.sidekite.lite
         SWIFT_OBJC_BRIDGING_HEADER: Sources/SideKiteLite/Runtime/SideKiteLite-Bridging-Header.h
-    dependencies:
-      - target: SideKiteShareImport
-      - target: SideKiteRenewalControl
 
   SideKiteShareImport:
     type: app-extension
