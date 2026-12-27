@@ -34,6 +34,7 @@ struct SideKiteLiteApp: App {
 }
 
 struct MainTabView: View {
+    @EnvironmentObject var store: AppStoreState
     @State private var selectedTab: MainTab = .apps
 
     var body: some View {
@@ -41,7 +42,7 @@ struct MainTabView: View {
             Group {
                 switch selectedTab {
                 case .apps:
-                    AppsLibraryView()
+                    AppsLibraryView(containerManager: store.containerManager)
                 case .signing:
                     SigningView()
                 case .tools:

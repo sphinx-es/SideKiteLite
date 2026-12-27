@@ -8,13 +8,12 @@ private enum AppsSegment: String {
 
 struct AppsLibraryView: View {
     @EnvironmentObject var store: AppStoreState
+    @ObservedObject var containerManager: LiveContainerManager
 
     @State private var segment: AppsSegment = .liveContainer
     @State private var showImporter = false
     @State private var errorMessage: String?
     @State private var selectedAppForSigning: ManagedApp?
-
-    private var containerManager: LiveContainerManager { store.containerManager }
 
     private let ipaTypes: [UTType] = [
         UTType(filenameExtension: "ipa") ?? .data,
