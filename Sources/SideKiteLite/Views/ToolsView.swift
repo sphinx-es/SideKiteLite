@@ -4,19 +4,77 @@ import UniformTypeIdentifiers
 struct ToolsView: View {
     @EnvironmentObject var store: AppStoreState
     @Environment(\.openURL) private var openURL
+    @StateObject private var selfPairing = SelfPairingManager()
     @State private var showPairingImporter = false
     @State private var selectedJITBundleID = ""
 
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    HStack(spacing: 12) {
+                        SideKiteIconBadge(systemName: "person.badge.key.fill", color: .blue)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("iOS 27+ 本机自我配对")
+                                .font(.body.weight(.semibold))
+                            Text(selfPairing.statusText)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button(selfPairing.isPairing ? "停止" : "开始配对") {
+                            if selfPairing.isPairing {
+                                selfPairing.stopSelfPairing()
+                            } else {
+                                let dest = store.documentsDir.appendingPathComponent("pairing.mobiledevicepairing")
+                                selfPairing.startSelfPairing(saveDestination: dest) { fileName in
+                                    store.pairingFileName = fileName
+                                    store.saveState()
+                                }
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.small)
+                    }
+
+                    if selfPairing.isPairing && !selfPairing.pairingCode.isEmpty {
+                        HStack {
+                            Text("配对验证码")
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text(selfPairing.pairingCode)
+                                .font(.system(size: 22, weight: .bold, design: .monospaced))
+                                .foregroundStyle(.tint)
+                        }
+                    }
+
+                    Button {
+                        showPairingImporter = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            SideKiteIconBadge(systemName: "iphone.and.arrow.forward", color: .indigo)
+                            Text("或手动导入 .mobiledevicepairing")
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Text(store.pairingFileName ?? "未配对")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } header: {
+                    Text("设备配对（免电脑 / 文件导入）")
+                } footer: {
+                    Text("iOS 27+ 可点击「开始配对」，然后前往「设置 → 隐私与安全性 → 开发者模式」选择 SideKiteLite 并输入上方验证码；低于 iOS 27 请通过电脑工具导出配对文件后手动导入。")
+                }
+
                 Section("本地回环（适配免费 Apple ID）") {
                     HStack(spacing: 12) {
-                        SideKiteIconBadge(systemName: "link.circle.fill", color: .blue)
+                        SideKiteIconBadge(systemName: "link.circle.fill", color: .teal)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("LocalDevVPN")
                                 .font(.body.weight(.medium))
-                            Text("免费账号需先开启 App Store 版 LocalDevVPN")
+                            Text("连接设备服务前需先开启 LocalDevVPN")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -26,7 +84,7 @@ struct ToolsView: View {
                                 openURL(url)
                             }
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.bordered)
                         .buttonBorderShape(.capsule)
                         .controlSize(.small)
                     }
@@ -35,22 +93,6 @@ struct ToolsView: View {
                         HStack(spacing: 12) {
                             SideKiteIconBadge(systemName: "checkmark.shield.fill", color: .green)
                             Text("已开启 LocalDevVPN")
-                        }
-                    }
-                }
-
-                Section("设备配对") {
-                    Button {
-                        showPairingImporter = true
-                    } label: {
-                        HStack(spacing: 12) {
-                            SideKiteIconBadge(systemName: "iphone.and.arrow.forward", color: .indigo)
-                            Text("导入配对文件 (.mobiledevicepairing)")
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            Text(store.pairingFileName ?? "未配对")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
                         }
                     }
                 }
