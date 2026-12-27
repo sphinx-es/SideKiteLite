@@ -141,7 +141,7 @@ pub extern "C" fn sidekite_iloader_login(
             if let Ok(teams) = dev.list_teams().await {
                 if let Some(first) = teams.first() {
                     team_id = first.team_id.clone();
-                    team_name = first.name.clone();
+                    team_name = first.name.clone().unwrap_or_else(|| "Personal Team".to_string());
                 }
             }
         }
