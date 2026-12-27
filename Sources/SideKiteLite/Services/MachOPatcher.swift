@@ -145,6 +145,12 @@ final class MachOPatcher {
             : (b0 | (b1 << 8) | (b2 << 16) | (b3 << 24))
     }
 
+    private static func readUInt64(_ data: Data, at offset: Int) -> UInt64 {
+        let lo = UInt64(readUInt32(data, at: offset))
+        let hi = UInt64(readUInt32(data, at: offset + 4))
+        return lo | (hi << 32)
+    }
+
     private static func writeUInt32(_ value: UInt32, to data: inout Data, at offset: Int) {
         data[offset] = UInt8(value & 0xFF)
         data[offset + 1] = UInt8((value >> 8) & 0xFF)
