@@ -12,6 +12,13 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v4
 
+      - name: 安装 Rust iOS 目标并编译 iloader 登录静态库
+        run: |
+          rustup target add aarch64-apple-ios
+          IPHONEOS_DEPLOYMENT_TARGET=17.0 cargo build --release --target aarch64-apple-ios --manifest-path RustAuthBridge/Cargo.toml
+          mkdir -p Libs
+          cp RustAuthBridge/target/aarch64-apple-ios/release/libsidekite_auth_bridge.a Libs/
+
       - name: 安装 XcodeGen
         run: brew install xcodegen
 

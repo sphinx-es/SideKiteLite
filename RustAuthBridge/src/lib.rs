@@ -1,0 +1,166 @@
+use std::ffi::{CStr, CString, c_char, c_void};
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use isideload::anisette::remote_v3::{DEFAULT_ANISETTE_V3_URL, RemoteV3AnisetteProvider};
+use isideload::auth::apple_account::{
+    AppleAccount, TwoFactorCallbackParams, TwoFactorCallbackResponse,
+};
+use isideload::dev::DeveloperSession;
+use isideload::util::storage::SideloadingStorage;
+use rootcause::prelude::*;
+
+pub type TwoFactorFn = extern "C" fn(ctx: *mut c_void) -> *const c_char;
+
+struct IosFileStorage {
+    dir: PathBuf,
+    lock: Mutex<()>,
+}
+
+impl IosFileStorage {
+    fn new(dir: PathBuf) -> Self {
+        let _ = fs::create_dir_all(&dir);
+        Self {
+            dir,
+            lock: Mutex::new(()),
+        }
+    }
+
+    fn key_path(&self, key: &str) -> PathBuf {
+        let safe: String = key
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+            .collect();
+        self.dir.join(format!("{safe}.txt"))
+    }
+}
+
+impl SideloadingStorage for IosFileStorage {
+    fn store(&self, key: &str, value: &str) -> Result<(), Report> {
+        let _guard = self.lock.lock().unwrap();
+        let _ = fs::create_dir_all(&self.dir);
+        fs::write(self.key_path(key), value).context("Failed to write storage key")?;
+        Ok(())
+    }
+
+    fn retrieve(&self, key: &str) -> Result<Option<String>, Report> {
+        let _guard = self.lock.lock().unwrap();
+        let path = self.key_path(key);
+        if !path.exists() {
+            return Ok(None);
+        }
+        let s = fs::read_to_string(path).context("Failed to read storage key")?;
+        Ok(Some(s))
+    }
+
+    fn delete(&self, key: &str) -> Result<bool, Report> {
+        let _guard = self.lock.lock().unwrap();
+        let path = self.key_path(key);
+        if path.exists() {
+            fs::remove_file(path).context("Failed to delete storage key")?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+}
+
+fn to_cstring_ptr(s: &str) -> *mut c_char {
+    CString::new(s)
+        .unwrap_or_else(|_| CString::new("unknown error").unwrap())
+        .into_raw()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sidekite_free_cstr(ptr: *mut c_char) {
+    if !ptr.is_null() {
+        unsafe {
+            let _ = CString::from_raw(ptr);
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sidekite_iloader_login(
+    email: *const c_char,
+    password: *const c_char,
+    anisette_url: *const c_char,
+    storage_dir: *const c_char,
+    two_factor_cb: TwoFactorFn,
+    two_factor_ctx: *mut c_void,
+    out_error: *mut *mut c_char,
+) -> *mut c_char {
+    let email_str = unsafe { CStr::from_ptr(email) }.to_string_lossy().into_owned();
+    let password_str = unsafe { CStr::from_ptr(password) }.to_string_lossy().into_owned();
+    let ani_str = if anisette_url.is_null() {
+        DEFAULT_ANISETTE_V3_URL.to_string()
+    } else {
+        let s = unsafe { CStr::from_ptr(anisette_url) }.to_string_lossy().into_owned();
+        if s.trim().is_empty() { DEFAULT_ANISETTE_V3_URL.to_string() } else { s }
+    };
+    let dir_str = unsafe { CStr::from_ptr(storage_dir) }.to_string_lossy().into_owned();
+    let ctx_addr = two_factor_ctx as usize;
+
+    let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+        Ok(r) => r,
+        Err(e) => {
+            if !out_error.is_null() {
+                unsafe { *out_error = to_cstring_ptr(&format!("Tokio init failed: {e}")); }
+            }
+            return std::ptr::null_mut();
+        }
+    };
+
+    let res: Result<String, String> = rt.block_on(async move {
+        let storage = Box::new(IosFileStorage::new(PathBuf::from(dir_str)));
+        let provider = RemoteV3AnisetteProvider::new(&ani_str, storage, "000000000000".to_string())
+            .map_err(|e| format!("{e}"))?;
+
+        let account = AppleAccount::builder(&email_str)
+            .anisette_provider(provider)
+            .login(&password_str, move |_params: TwoFactorCallbackParams| async move {
+                let code_ptr = two_factor_cb(ctx_addr as *mut c_void);
+                if code_ptr.is_null() {
+                    return Ok(TwoFactorCallbackResponse::Abort);
+                }
+                let code = unsafe { CStr::from_ptr(code_ptr) }.to_string_lossy().trim().to_string();
+                if code.is_empty() {
+                    Ok(TwoFactorCallbackResponse::Abort)
+                } else {
+                    Ok(TwoFactorCallbackResponse::SubmitCode(code))
+                }
+            })
+            .await
+            .map_err(|e| format!("{e}"))?;
+
+        let mut team_id = "PERSONAL".to_string();
+        let mut team_name = "Personal Team".to_string();
+
+        if let Ok(mut dev) = DeveloperSession::from_account(&account).await {
+            if let Ok(teams) = dev.list_teams().await {
+                if let Some(first) = teams.first() {
+                    team_id = first.team_id.clone();
+                    team_name = first.name.clone();
+                }
+            }
+        }
+
+        let out = serde_json::json!({
+            "email": account.email,
+            "team_id": team_id,
+            "team_name": team_name
+        });
+        Ok(out.to_string())
+    });
+
+    match res {
+        Ok(json_str) => to_cstring_ptr(&json_str),
+        Err(err_str) => {
+            if !out_error.is_null() {
+                unsafe { *out_error = to_cstring_ptr(&err_str); }
+            }
+            std::ptr::null_mut()
+        }
+    }
+}

@@ -29,6 +29,12 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Config/Info.plist
         SWIFT_OBJC_BRIDGING_HEADER: Sources/SideKiteLite/Runtime/SideKiteLite-Bridging-Header.h
+        LIBRARY_SEARCH_PATHS:
+          - "$(PROJECT_DIR)/Libs"
+        OTHER_LDFLAGS:
+          - "$(PROJECT_DIR)/Libs/libsidekite_auth_bridge.a"
+          - "-lc++"
+          - "-lresolv"
 
   SideKiteShareImport:
     type: app-extension

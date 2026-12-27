@@ -13,7 +13,7 @@ struct SigningView: View {
     @State private var showAppleIDSheet = false
     @State private var appleIDInput = ""
     @State private var applePasswordInput = ""
-    @State private var anisetteInput = "https://ani.sidestore.io"
+    @State private var anisetteInput = "https://ani.iloader.app"
     @State private var twoFactorCode = ""
     @State private var needsTwoFactor = false
     @State private var isAuthenticating = false
@@ -74,7 +74,7 @@ struct SigningView: View {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(acc.appleID)
                                         .font(.body.weight(.semibold))
-                                    Text("\(acc.teamName) · \(acc.anisetteServerURL)")
+                                    Text("\(acc.teamName) (\(acc.teamID))")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
@@ -174,7 +174,7 @@ struct SigningView: View {
             .sheet(isPresented: $showAppleIDSheet) {
                 NavigationStack {
                     Form {
-                        Section("Apple ID 凭据") {
+                        Section("Apple ID 凭据（iloader 引擎）") {
                             TextField("Apple ID 邮箱", text: $appleIDInput)
                                 .keyboardType(.emailAddress)
                                 .textInputAutocapitalization(.never)
@@ -182,19 +182,19 @@ struct SigningView: View {
                             SecureField("Apple ID 密码", text: $applePasswordInput)
                         }
 
-                        Section("Anisette 验证服务器") {
+                        Section("Anisette v3 服务器") {
                             TextField("Anisette URL", text: $anisetteInput)
                                 .keyboardType(.URL)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                             HStack(spacing: 8) {
-                                Button("ani.sidestore.io") {
-                                    anisetteInput = "https://ani.sidestore.io"
+                                Button("ani.iloader.app") {
+                                    anisetteInput = "https://ani.iloader.app"
                                 }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
-                                Button("ansk.zhosix.com") {
-                                    anisetteInput = "https://ansk.zhosix.com"
+                                Button("ani.sidestore.io") {
+                                    anisetteInput = "https://ani.sidestore.io"
                                 }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
@@ -205,13 +205,20 @@ struct SigningView: View {
                             Section("双重认证（2FA）") {
                                 TextField("输入 6 位验证码", text: $twoFactorCode)
                                     .keyboardType(.numberPad)
+                                Button("提交验证码") {
+                                    AppleIDAuthService.shared.submitTwoFactorCode(twoFactorCode)
+                                    authStatusText = "正在验证 6 位验证码..."
+                                    needsTwoFactor = false
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(twoFactorCode.trimmingCharacters(in: .whitespaces).count < 6)
                             }
                         }
 
                         if !authStatusText.isEmpty {
                             Section("登录状态") {
                                 HStack(spacing: 8) {
-                                    if isAuthenticating {
+                                    if isAuthenticating && !needsTwoFactor {
                                         ProgressView()
                                     }
                                     Text(authStatusText)
@@ -225,7 +232,10 @@ struct SigningView: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("取消") { showAppleIDSheet = false }
+                            Button("取消") {
+                                AppleIDAuthService.shared.cancelTwoFactor()
+                                showAppleIDSheet = false
+                            }
                         }
                         ToolbarItem(placement: .confirmationAction) {
                             Button(isAuthenticating ? "登录中..." : "登录") {
@@ -251,16 +261,19 @@ struct SigningView: View {
 
     private func performAppleIDLogin() async {
         isAuthenticating = true
-        authStatusText = "正在获取 Anisette 设备指纹并连接 Apple GSA..."
+        needsTwoFactor = false
+        authStatusText = "正在通过 iloader 引擎连接 Anisette v3 与 Apple GSA..."
         defer { isAuthenticating = false }
 
         do {
             let account = try await AppleIDAuthService.shared.authenticate(
                 appleID: appleIDInput,
                 password: applePasswordInput,
-                anisetteServerURL: anisetteInput,
-                twoFactorCode: needsTwoFactor ? twoFactorCode : nil
-            )
+                anisetteServerURL: anisetteInput
+            ) {
+                needsTwoFactor = true
+                authStatusText = "请在上方输入手机/受信任设备收到的 6 位验证码并点击「提交验证码」"
+            }
             store.accounts.removeAll { $0.appleID == account.appleID }
             store.accounts.insert(account, at: 0)
             store.saveState()
@@ -270,9 +283,6 @@ struct SigningView: View {
             needsTwoFactor = false
             authStatusText = "登录成功"
             showAppleIDSheet = false
-        } catch AppleAuthError.twoFactorRequired {
-            needsTwoFactor = true
-            authStatusText = "请输入受信任设备上收到的 6 位验证码后再次点击登录"
         } catch {
             authStatusText = error.localizedDescription
         }
