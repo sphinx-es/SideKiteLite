@@ -542,11 +542,38 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                     ));
                 }
 
-                let addr = format!("{rp_host_str}:{rp_port}");
+                let mut rp_ldprobe_ip: Option<std::net::Ipv4Addr> = None;
+                let mut rp_stream_opt: Option<tokio::net::TcpStream> = None;
+                let mut rp_errs = Vec::new();
 
-                let stream = tokio::net::TcpStream::connect(&addr)
-                    .await
-                    .map_err(|e| format!("连接 RemotePairing ({addr}) 失败: {e}"))?;
+                let mut rp_ip_candidates: Vec<std::net::Ipv4Addr> = Vec::new();
+                if let Ok(ip) = rp_host_str.parse::<std::net::Ipv4Addr>() {
+                    rp_ip_candidates.push(ip);
+                }
+                for (_, ip) in enumerate_ldprobe_ipv4s() {
+                    if !rp_ip_candidates.contains(&ip) {
+                        rp_ip_candidates.push(ip);
+                    }
+                }
+
+                for ip in &rp_ip_candidates {
+                    match connect_ldprobe_socket(*ip, rp_port).await {
+                        Ok(s) => {
+                            rp_ldprobe_ip = Some(*ip);
+                            rp_stream_opt = Some(s);
+                            break;
+                        }
+                        Err(e) => rp_errs.push(format!("ldprobe({ip}:{rp_port}): {e}")),
+                    }
+                }
+
+                let addr = format!("{rp_host_str}:{rp_port}");
+                let stream = match rp_stream_opt {
+                    Some(s) => s,
+                    None => tokio::net::TcpStream::connect(&addr)
+                        .await
+                        .map_err(|e| format!("连接 RemotePairing ({addr}) 失败: {e}（{}）", rp_errs.join("; ")))?,
+                };
                 let conn = RpPairingSocket::new(stream);
                 let mut rpc = RemotePairingClient::new(conn, "SideKiteLite");
                 rpc.connect(&mut rpf, async || "000000".to_string())
@@ -560,15 +587,23 @@ pub extern "C" fn sidekite_iloader_install_ipa(
 
                 let mut tunnel_stream_opt = None;
                 let mut tunnel_errs = Vec::new();
-                for host_ip in [rp_host_str.as_str(), "127.0.0.1"] {
-                    if host_ip.is_empty() { continue; }
-                    let t_addr = format!("{host_ip}:{tunnel_port}");
-                    match tokio::net::TcpStream::connect(&t_addr).await {
-                        Ok(s) => {
-                            tunnel_stream_opt = Some(s);
-                            break;
+                if let Some(ip) = rp_ldprobe_ip {
+                    match connect_ldprobe_socket(ip, tunnel_port).await {
+                        Ok(s) => tunnel_stream_opt = Some(s),
+                        Err(e) => tunnel_errs.push(format!("ldprobe({ip}:{tunnel_port}): {e}")),
+                    }
+                }
+                if tunnel_stream_opt.is_none() {
+                    for host_ip in [rp_host_str.as_str(), "127.0.0.1"] {
+                        if host_ip.is_empty() { continue; }
+                        let t_addr = format!("{host_ip}:{tunnel_port}");
+                        match tokio::net::TcpStream::connect(&t_addr).await {
+                            Ok(s) => {
+                                tunnel_stream_opt = Some(s);
+                                break;
+                            }
+                            Err(e) => tunnel_errs.push(format!("{t_addr}: {e}")),
                         }
-                        Err(e) => tunnel_errs.push(format!("{t_addr}: {e}")),
                     }
                 }
                 let tunnel_stream = tunnel_stream_opt
