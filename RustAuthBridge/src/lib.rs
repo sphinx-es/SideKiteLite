@@ -309,7 +309,7 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                 let stream = tokio::net::TcpStream::connect(&addr)
                     .await
                     .map_err(|e| format!("连接 RemotePairing ({addr}) 失败: {e}"))?;
-                let conn = RpPairingSocket::new_host(stream);
+                let conn = RpPairingSocket::new(stream);
                 let mut rpc = RemotePairingClient::new(conn, "SideKiteLite");
                 rpc.connect(&mut rpf, async || "000000".to_string())
                     .await
