@@ -85,9 +85,8 @@ async fn diagnose_afc(provider: &LdprobeProvider) -> String {
                     lines.push(format!("plain_afc.get_device_info={:?}", plain_res));
                 }
             }
-            if let Ok((ip_port, ip_ssl)) = ld.start_service("com.apple.mobile.installation_proxy").await {
-                lines.push(format!("instproxy=(port:{ip_port}, ssl:{ip_ssl})"));
-            }
+            let ip_res = ld.start_service("com.apple.mobile.installation_proxy").await;
+            lines.push(format!("instproxy={:?}", ip_res));
             let _ = ld.shutdown().await;
         }
     }
@@ -229,21 +228,6 @@ async fn connect_ldprobe_socket(
         mapped_bytes[10] = 0xff;
         mapped_bytes[11] = 0xff;
         mapped_bytes[12..16].copy_from_slice(&octets);
-
-        let mut src_addr: libc::sockaddr_in6 = std::mem::zeroed();
-        src_addr.sin6_len = std::mem::size_of::<libc::sockaddr_in6>() as u8;
-        src_addr.sin6_family = libc::AF_INET6 as libc::sa_family_t;
-        src_addr.sin6_port = 0;
-        src_addr.sin6_addr.s6_addr = mapped_bytes;
-
-        if libc::bind(
-            fd,
-            &src_addr as *const libc::sockaddr_in6 as *const libc::sockaddr,
-            std::mem::size_of::<libc::sockaddr_in6>() as libc::socklen_t,
-        ) != 0
-        {
-            return Err(std::io::Error::last_os_error());
-        }
 
         let fl = libc::fcntl(fd, libc::F_GETFL, 0);
         if fl < 0 || libc::fcntl(fd, libc::F_SETFL, fl | libc::O_NONBLOCK) != 0 {
