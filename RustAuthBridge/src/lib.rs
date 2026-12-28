@@ -305,7 +305,15 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                     ));
                 }
 
-                let addr = format!("{rp_host_str}:{rp_port}");
+                let mut addr = format!("{rp_host_str}:{rp_port}");
+                let loopback_sock = std::net::SocketAddr::new(
+                    std::net::IpAddr::V4(std::net::Ipv4Addr::new(10, 7, 0, 1)),
+                    rp_port,
+                );
+                if std::net::TcpStream::connect_timeout(&loopback_sock, std::time::Duration::from_secs(1)).is_ok() {
+                    addr = loopback_sock.to_string();
+                }
+
                 let stream = tokio::net::TcpStream::connect(&addr)
                     .await
                     .map_err(|e| format!("连接 RemotePairing ({addr}) 失败: {e}"))?;
