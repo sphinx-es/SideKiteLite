@@ -74,7 +74,12 @@ final class MachOPatcher {
         }
 
         // 1. 将 mach_header_64.filetype (offset +0x0C) 修改为 MH_DYLIB (0x6)
+        // 并按 LiveContainer LCMachOUtils.m 修正 flags: |= MH_NO_REEXPORTED_DYLIBS (0x100000), &= ~MH_PIE (0x200000)
         writeUInt32(mhDylib, to: &data, at: sliceOffset + 12)
+        var mhFlags = readUInt32(data, at: sliceOffset + 24)
+        mhFlags |= 0x0010_0000
+        mhFlags &= ~0x0020_0000
+        writeUInt32(mhFlags, to: &data, at: sliceOffset + 24)
 
         // 2. 遍历 Load Commands，修正 __PAGEZERO、检查是否已有 LC_ID_DYLIB，并定位 LC_LOAD_DYLINKER
         let ncmds = Int(readUInt32(data, at: sliceOffset + 16))
@@ -98,10 +103,12 @@ final class MachOPatcher {
             } else if cmd == lcSegment64 && cmdSize >= 72 {
                 let segNameData = data.subdata(in: (cmdOffset + 8)..<(cmdOffset + 24))
                 let segName = String(data: segNameData, encoding: .utf8)?.trimmingCharacters(in: CharacterSet(charactersIn: "\0")) ?? ""
-                if segName == "__PAGEZERO" {
-                    let replacement = "__DYLIBZER\0\0\0\0\0\0".data(using: .utf8)!
+                if segName == "__PAGEZERO" || segName == "__DYLIBZER" {
+                    // 按 LiveContainer LCMachOUtils.m 将 __PAGEZERO 缩为单页 (0x4000) 位于 0xFFFFC000
+                    let replacement = "__PAGEZERO\0\0\0\0\0\0".data(using: .utf8)!
                     data.replaceSubrange((cmdOffset + 8)..<(cmdOffset + 24), with: replacement)
-                    writeUInt64(0, to: &data, at: cmdOffset + 32)
+                    writeUInt64(0x1_0000_0000 - 0x4000, to: &data, at: cmdOffset + 24) // vmaddr
+                    writeUInt64(0x4000, to: &data, at: cmdOffset + 32)               // vmsize
                 }
             } else if cmd == lcMain && cmdSize >= 16 {
                 entryOffset = readUInt64(data, at: cmdOffset + 8)

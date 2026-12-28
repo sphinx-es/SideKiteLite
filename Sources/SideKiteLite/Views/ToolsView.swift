@@ -68,6 +68,18 @@ struct ToolsView: View {
                         .controlSize(.small)
                     }
 
+                    if let udid = readSavedUDID(), !udid.isEmpty {
+                        HStack(spacing: 12) {
+                            SideKiteIconBadge(systemName: "cpu", color: .teal)
+                            Text("本机 UDID")
+                            Spacer()
+                            Text(udid)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+
                     if store.pairingFileName != nil {
                         Button(role: .destructive) {
                             let dest = store.documentsDir.appendingPathComponent("pairing.mobiledevicepairing")
@@ -181,5 +193,10 @@ struct ToolsView: View {
                 }
             }
         }
+    }
+
+    private func readSavedUDID() -> String? {
+        let udidURL = store.documentsDir.appendingPathComponent("pairing.udid")
+        return try? String(contentsOf: udidURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
