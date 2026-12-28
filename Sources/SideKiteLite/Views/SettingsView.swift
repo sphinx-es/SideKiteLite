@@ -4,6 +4,7 @@ struct SettingsView: View {
     @EnvironmentObject var store: AppStoreState
     @AppStorage("autoRenewalEnabled") private var autoRenewalEnabled = true
     @State private var showClearConfirm = false
+    @State private var copiedShortcutURL = false
 
     var body: some View {
         NavigationStack {
@@ -29,12 +30,26 @@ struct SettingsView: View {
                         }
                     }
 
-                    HStack(spacing: 12) {
-                        SideKiteIconBadge(systemName: "arrow.down.circle.fill", color: .teal)
-                        Text("本地 OTA 端口")
-                        Spacer()
-                        Text("\(AppConstants.defaultOTAPort)")
-                            .foregroundStyle(.secondary)
+                    Button {
+                        UIPasteboard.general.string = "sidekitelite://renew-all"
+                        copiedShortcutURL = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            SideKiteIconBadge(systemName: "link", color: .teal)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("复制快捷指令续签链接")
+                                    .foregroundStyle(.primary)
+                                Text("sidekitelite://renew-all")
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if copiedShortcutURL {
+                                Text("已复制")
+                                    .font(.caption)
+                                    .foregroundStyle(.green)
+                            }
+                        }
                     }
                 }
 
@@ -58,11 +73,9 @@ struct SettingsView: View {
                         SideKiteIconBadge(systemName: "info.circle.fill", color: .gray)
                         Text("版本")
                         Spacer()
-                        Text("2.3.2-lite")
+                        Text("1")
                             .foregroundStyle(.secondary)
                     }
-                } footer: {
-                    Text("已彻底精简：移除软件源、越狱源、App Store、TestFlight、小莺助手、LocalDevVPN 与 LiveContainer 容器。")
                 }
             }
             .listStyle(.insetGrouped)
