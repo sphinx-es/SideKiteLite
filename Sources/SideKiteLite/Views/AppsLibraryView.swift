@@ -125,17 +125,31 @@ struct AppsLibraryView: View {
             }
 
             Section("本应用") {
-                HStack(spacing: 12) {
-                    SideKiteIconBadge(systemName: "kite.fill", color: .blue)
+                HStack(alignment: .center, spacing: 12) {
+                    SideKiteIconBadge(systemName: "paperplane.fill", color: .blue)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("SideKite Lite（自身）")
                             .font(.body.weight(.semibold))
+                            .lineLimit(1)
                         Text(Bundle.main.bundleIdentifier ?? "com.zhosix.sidekite.lite")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                            .truncationMode(.middle)
+                        if let selfExpiresAt = store.selfExpiresAt {
+                            TimelineView(.periodic(from: .now, by: 1.0)) { context in
+                                Text(formatRemainingTime(until: selfExpiresAt, now: context.date))
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(selfExpiresAt <= context.date ? .red : .green)
+                            }
+                        } else {
+                            Text("点击右侧「续签」刷新 7 天有效期")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .lineLimit(1)
+                        }
                     }
-                    Spacer()
+                    Spacer(minLength: 8)
                     Button("续签") {
                         Task {
                             await store.renewSelf {
@@ -171,16 +185,18 @@ struct AppsLibraryView: View {
             } else {
                 Section("已导入应用") {
                     ForEach(store.apps) { app in
-                        HStack(spacing: 12) {
+                        HStack(alignment: .center, spacing: 12) {
                             SideKiteIconBadge(systemName: "app.badge.checkmark", color: .indigo)
 
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(app.displayName)
                                     .font(.body.weight(.semibold))
+                                    .lineLimit(1)
                                 Text("\(app.bundleID) · v\(app.version)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
+                                    .truncationMode(.middle)
 
                                 if let expiresAt = app.expiresAt {
                                     TimelineView(.periodic(from: .now, by: 1.0)) { context in
@@ -191,10 +207,20 @@ struct AppsLibraryView: View {
                                 }
                             }
 
-                            Spacer()
+                            Spacer(minLength: 8)
 
                             if app.lastSignedAt != nil {
                                 HStack(spacing: 6) {
+                                    Button {
+                                        selectedAppForSigning = app
+                                    } label: {
+                                        Image(systemName: "slider.horizontal.3")
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .buttonBorderShape(.capsule)
+                                    .controlSize(.small)
+                                    .disabled(store.isBatchRenewing)
+
                                     Button("续签") {
                                         Task {
                                             store.batchRenewalStatus = "正在续签：\(app.displayName)..."
@@ -210,16 +236,6 @@ struct AppsLibraryView: View {
                                         }
                                     }
                                     .buttonStyle(.borderedProminent)
-                                    .buttonBorderShape(.capsule)
-                                    .controlSize(.small)
-                                    .disabled(store.isBatchRenewing)
-
-                                    Button {
-                                        selectedAppForSigning = app
-                                    } label: {
-                                        Image(systemName: "slider.horizontal.3")
-                                    }
-                                    .buttonStyle(.bordered)
                                     .buttonBorderShape(.capsule)
                                     .controlSize(.small)
                                     .disabled(store.isBatchRenewing)

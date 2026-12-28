@@ -16,6 +16,10 @@ final class AppStoreState: ObservableObject {
     @Published var isBatchRenewing = false
     @Published var directPairingFileName: String?
     @Published var pairingFileName: String?
+    @Published var selfExpiresAt: Date? = {
+        let ts = UserDefaults.standard.double(forKey: "sidekite_self_expires_at")
+        return ts > 0 ? Date(timeIntervalSince1970: ts) : nil
+    }()
 
     let otaInstaller = LocalOTAInstaller()
     let jitManager = JITManager()
@@ -371,6 +375,11 @@ final class AppStoreState: ObservableObject {
                 bundleID: selfBundleID,
                 onTwoFactorRequested: onTwoFactorRequested
             )
+            let newExpiry = Calendar.current.date(byAdding: .day, value: 7, to: Date())
+            selfExpiresAt = newExpiry
+            if let ts = newExpiry?.timeIntervalSince1970 {
+                UserDefaults.standard.set(ts, forKey: "sidekite_self_expires_at")
+            }
             signingState = .completed("SideKite Lite 自身续签完成（无需退出）")
             batchRenewalStatus = "SideKite Lite 自身续签完成（无需退出）"
         } catch {
@@ -438,6 +447,11 @@ final class AppStoreState: ObservableObject {
                     apps[idx].expiresAt = Calendar.current.date(byAdding: .day, value: 7, to: Date())
                     RenewalScheduler.shared.scheduleExpirationAlert(for: apps[idx])
                 }
+            }
+            let selfExpiry = Calendar.current.date(byAdding: .day, value: 7, to: Date())
+            selfExpiresAt = selfExpiry
+            if let ts = selfExpiry?.timeIntervalSince1970 {
+                UserDefaults.standard.set(ts, forKey: "sidekite_self_expires_at")
             }
             saveState()
             let doneSummary = "全部完成（共 \(renewedCount) 个）"
