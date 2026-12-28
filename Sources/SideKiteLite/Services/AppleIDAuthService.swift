@@ -254,6 +254,71 @@ final class AppleIDAuthService {
         }
     }
 
+    /// 从已登录 Apple ID 拉取/生成 .p12 证书与 .mobileprovision 描述文件
+    func exportCertAndProfile(
+        account: AppleSigningAccount,
+        p12Path: String,
+        p12Password: String,
+        profilePath: String,
+        bundleID: String = "",
+        onTwoFactorRequested: @escaping () -> Void
+    ) async throws {
+        let password = loadPasswordFromKeychain(account: account.appleID) ?? ""
+        guard !password.isEmpty else {
+            throw AppleAuthError.rustLoginFailed("未在 Keychain 找到 \(account.appleID) 的密码，请先重新登录 Apple ID")
+        }
+
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let storageDir = docs.appendingPathComponent("iloader_auth_storage", isDirectory: true).path
+        let context = TwoFactorBridgeContext(onRequestCode: onTwoFactorRequested)
+        self.active2FAContext = context
+
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let ctxPtr = Unmanaged.passUnretained(context).toOpaque()
+                var errPtr: UnsafeMutablePointer<CChar>?
+
+                let ok = account.appleID.withCString { emailC in
+                    password.withCString { passC in
+                        account.anisetteServerURL.withCString { aniC in
+                            storageDir.withCString { dirC in
+                                p12Path.withCString { p12C in
+                                    p12Password.withCString { p12PassC in
+                                        profilePath.withCString { profC in
+                                            bundleID.withCString { bidC in
+                                                sidekite_iloader_export_cert_and_profile(
+                                                    emailC,
+                                                    passC,
+                                                    aniC,
+                                                    dirC,
+                                                    p12C,
+                                                    p12PassC,
+                                                    profC,
+                                                    bidC,
+                                                    rustTwoFactorCallback,
+                                                    ctxPtr,
+                                                    &errPtr
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if ok {
+                    continuation.resume()
+                } else {
+                    let errStr = errPtr.map { String(cString: $0) } ?? "拉取证书与描述文件失败"
+                    if let errPtr { sidekite_free_cstr(errPtr) }
+                    continuation.resume(throwing: AppleAuthError.rustLoginFailed(errStr))
+                }
+            }
+        }
+    }
+
     func savePasswordToKeychain(account: String, password: String) {
         let service = "com.zhosix.sidekite.lite.appleid"
         let passwordData = Data(password.utf8)

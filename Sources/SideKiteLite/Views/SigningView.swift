@@ -18,6 +18,11 @@ struct SigningView: View {
     @State private var needsTwoFactor = false
     @State private var isAuthenticating = false
     @State private var authStatusText = ""
+    @State private var showFetchCertAlert = false
+    @State private var fetchP12Password = ""
+    @State private var isFetchingCerts = false
+    @State private var showFetch2FAAlert = false
+    @State private var fetch2FACode = ""
 
     var body: some View {
         NavigationStack {
@@ -64,6 +69,22 @@ struct SigningView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+
+                    Button {
+                        fetchP12Password = ""
+                        showFetchCertAlert = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            SideKiteIconBadge(systemName: "arrow.down.doc.fill", color: .orange)
+                            Text(isFetchingCerts ? "正在从 Apple ID 拉取..." : "从已登录 Apple ID 拉取 .p12 与描述文件")
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            if isFetchingCerts {
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .disabled(store.accounts.isEmpty || isFetchingCerts)
                 }
 
                 if !store.accounts.isEmpty {
@@ -109,6 +130,15 @@ struct SigningView: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
+                                let certURL = store.documentsDir.appendingPathComponent("Certs/\(cert.p12FileName)")
+                                if FileManager.default.fileExists(atPath: certURL.path) {
+                                    ShareLink(item: certURL) {
+                                        Image(systemName: "square.and.arrow.up")
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .buttonBorderShape(.capsule)
+                                    .controlSize(.small)
+                                }
                                 Button("删除", role: .destructive) {
                                     store.deleteCertificate(cert)
                                 }
@@ -135,6 +165,15 @@ struct SigningView: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
+                                let profURL = store.documentsDir.appendingPathComponent("Certs/\(prof.fileName)")
+                                if FileManager.default.fileExists(atPath: profURL.path) {
+                                    ShareLink(item: profURL) {
+                                        Image(systemName: "square.and.arrow.up")
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .buttonBorderShape(.capsule)
+                                    .controlSize(.small)
+                                }
                                 Button("删除", role: .destructive) {
                                     store.deleteProfile(prof)
                                 }
@@ -267,6 +306,43 @@ struct SigningView: View {
                 Button("确定", role: .cancel) {}
             } message: {
                 Text(errorMessage ?? "")
+            }
+            .alert("拉取 .p12 与描述文件", isPresented: $showFetchCertAlert) {
+                SecureField("设置导出 .p12 密码（可留空）", text: $fetchP12Password)
+                Button("取消", role: .cancel) {}
+                Button("开始拉取") {
+                    guard let account = store.accounts.first else { return }
+                    Task {
+                        isFetchingCerts = true
+                        defer { isFetchingCerts = false }
+                        do {
+                            try await store.fetchCertAndProfileFromAppleID(
+                                account: account,
+                                p12Password: fetchP12Password
+                            ) {
+                                fetch2FACode = ""
+                                showFetch2FAAlert = true
+                            }
+                            errorMessage = "已成功从 \(account.appleID) 拉取并保存 .p12 证书与 .mobileprovision 描述文件。"
+                        } catch {
+                            errorMessage = error.localizedDescription
+                        }
+                    }
+                }
+            } message: {
+                Text("将使用当前已登录的 Apple ID 申请/读取开发证书与描述文件，并保存到本地列表（可点击右侧分享按钮导出）。")
+            }
+            .alert("输入 Apple ID 双重认证码", isPresented: $showFetch2FAAlert) {
+                TextField("6 位验证码", text: $fetch2FACode)
+                    .keyboardType(.numberPad)
+                Button("取消", role: .cancel) {
+                    AppleIDAuthService.shared.cancelTwoFactor()
+                }
+                Button("提交") {
+                    AppleIDAuthService.shared.submitTwoFactorCode(fetch2FACode)
+                }
+            } message: {
+                Text("请输入受信任设备弹窗显示的 6 位验证码以完成证书拉取")
             }
         }
     }

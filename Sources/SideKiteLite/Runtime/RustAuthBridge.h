@@ -37,13 +37,15 @@ bool sidekite_iloader_install_ipa(
     char * _Nullable * _Nullable out_error
 );
 
-char * _Nullable sidekite_iloader_sign_container_app(
+bool sidekite_iloader_export_cert_and_profile(
     const char * _Nonnull email,
     const char * _Nonnull password,
     const char * _Nullable anisette_url,
     const char * _Nonnull storage_dir,
-    const char * _Nonnull app_bundle_path,
-    const char * _Nullable udid,
+    const char * _Nonnull out_p12_path,
+    const char * _Nullable p12_password,
+    const char * _Nonnull out_profile_path,
+    const char * _Nullable bundle_id,
     SideKiteTwoFactorFn _Nonnull two_factor_cb,
     void * _Nullable two_factor_ctx,
     char * _Nullable * _Nullable out_error

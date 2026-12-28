@@ -122,6 +122,49 @@ final class AppStoreState: ObservableObject {
         saveState()
     }
 
+    func fetchCertAndProfileFromAppleID(
+        account: AppleSigningAccount,
+        p12Password: String,
+        bundleID: String = "",
+        onTwoFactorRequested: @escaping () -> Void
+    ) async throws {
+        let certFolder = documentsDir.appendingPathComponent("Certs", isDirectory: true)
+        try fileManager.createDirectory(at: certFolder, withIntermediateDirectories: true)
+
+        let prefix = UUID().uuidString.prefix(8)
+        let p12FileName = "\(prefix)_\(account.teamID).p12"
+        let profileFileName = "\(prefix)_\(account.teamID).mobileprovision"
+        let p12URL = certFolder.appendingPathComponent(p12FileName)
+        let profileURL = certFolder.appendingPathComponent(profileFileName)
+
+        do {
+            try await AppleIDAuthService.shared.exportCertAndProfile(
+                account: account,
+                p12Path: p12URL.path,
+                p12Password: p12Password,
+                profilePath: profileURL.path,
+                bundleID: bundleID,
+                onTwoFactorRequested: onTwoFactorRequested
+            )
+            let cert = try CertificateManager.parseP12Certificate(
+                from: p12URL,
+                password: p12Password,
+                savedFileName: p12FileName
+            )
+            let profile = try CertificateManager.parseProvisioningProfile(
+                from: profileURL,
+                savedFileName: profileFileName
+            )
+            certificates.insert(cert, at: 0)
+            profiles.insert(profile, at: 0)
+            saveState()
+        } catch {
+            try? fileManager.removeItem(at: p12URL)
+            try? fileManager.removeItem(at: profileURL)
+            throw error
+        }
+    }
+
     func validateAndImportPairingFile(from sourceURL: URL, isDirect: Bool) throws {
         let accessed = sourceURL.startAccessingSecurityScopedResource()
         defer { if accessed { sourceURL.stopAccessingSecurityScopedResource() } }

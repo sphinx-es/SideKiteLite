@@ -18,6 +18,7 @@ struct AppsLibraryView: View {
             VStack(spacing: 12) {
                 localAppsContent
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("应用")
             .navigationBarTitleDisplayMode(.inline)

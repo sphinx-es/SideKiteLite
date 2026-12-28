@@ -9,9 +9,11 @@ use isideload::anisette::remote_v3::{DEFAULT_ANISETTE_V3_URL, RemoteV3AnisettePr
 use isideload::auth::apple_account::{
     AppleAccount, TwoFactorCallbackParams, TwoFactorCallbackResponse,
 };
+use isideload::dev::app_ids::AppIdsApi;
 use isideload::dev::developer_session::{DeveloperSession, TeamsApi};
 use isideload::sideload::TeamSelection;
 use isideload::sideload::builder::{ExtensionsBehavior, ExtensionsBehaviorSelection, MaxCertsBehavior};
+use isideload::sideload::cert_identity::CertificateIdentity;
 use isideload::sideload::sideloader::Sideloader;
 use isideload::util::storage::SideloadingStorage;
 use idevice::{Idevice, IdeviceError};
@@ -724,6 +726,166 @@ pub extern "C" fn sidekite_iloader_install_ipa(
         Err(_) => {
             if !out_error.is_null() {
                 unsafe { *out_error = to_cstring_ptr("Rust 安装过程发生内部异常"); }
+            }
+            false
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sidekite_iloader_export_cert_and_profile(
+    email: *const c_char,
+    password: *const c_char,
+    anisette_url: *const c_char,
+    storage_dir: *const c_char,
+    out_p12_path: *const c_char,
+    p12_password: *const c_char,
+    out_profile_path: *const c_char,
+    bundle_id: *const c_char,
+    two_factor_cb: TwoFactorFn,
+    two_factor_ctx: *mut c_void,
+    out_error: *mut *mut c_char,
+) -> bool {
+    let email_str = unsafe { CStr::from_ptr(email) }.to_string_lossy().into_owned();
+    let password_str = unsafe { CStr::from_ptr(password) }.to_string_lossy().into_owned();
+    let ani_str = if anisette_url.is_null() {
+        DEFAULT_ANISETTE_V3_URL.to_string()
+    } else {
+        let s = unsafe { CStr::from_ptr(anisette_url) }.to_string_lossy().into_owned();
+        if s.trim().is_empty() { DEFAULT_ANISETTE_V3_URL.to_string() } else { s }
+    };
+    let dir_str = unsafe { CStr::from_ptr(storage_dir) }.to_string_lossy().into_owned();
+    let p12_path_str = unsafe { CStr::from_ptr(out_p12_path) }.to_string_lossy().into_owned();
+    let p12_pass_str = if p12_password.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(p12_password) }.to_string_lossy().into_owned()
+    };
+    let profile_path_str = unsafe { CStr::from_ptr(out_profile_path) }.to_string_lossy().into_owned();
+    let bundle_opt = if bundle_id.is_null() {
+        None
+    } else {
+        let s = unsafe { CStr::from_ptr(bundle_id) }.to_string_lossy().trim().to_string();
+        if s.is_empty() { None } else { Some(s) }
+    };
+    let ctx_addr = two_factor_ctx as usize;
+
+    let guarded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<(), String> {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = isideload::init();
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| format!("Tokio init failed: {e}"))?;
+
+        rt.block_on(async move {
+            let storage_auth = Box::new(IosFileStorage::new(PathBuf::from(&dir_str)));
+            let provider = RemoteV3AnisetteProvider::new(&ani_str, storage_auth, "000000000000".to_string())
+                .map_err(|e| format!("{e}"))?;
+
+            let mut account = AppleAccount::builder(&email_str)
+                .anisette_provider(provider)
+                .login(&password_str, move |_params: TwoFactorCallbackParams| async move {
+                    let code_ptr = two_factor_cb(ctx_addr as *mut c_void);
+                    if code_ptr.is_null() {
+                        return Ok(TwoFactorCallbackResponse::Abort);
+                    }
+                    let code = unsafe { CStr::from_ptr(code_ptr) }.to_string_lossy().trim().to_string();
+                    if code.is_empty() {
+                        Ok(TwoFactorCallbackResponse::Abort)
+                    } else {
+                        Ok(TwoFactorCallbackResponse::SubmitCode(code))
+                    }
+                })
+                .await
+                .map_err(|e| format!("Apple ID 登录失败: {e}"))?;
+
+            let mut dev_session = DeveloperSession::from_account(&mut account)
+                .await
+                .map_err(|e| format!("创建开发者会话失败: {e}"))?;
+
+            let teams = dev_session
+                .list_teams()
+                .await
+                .map_err(|e| format!("获取开发者团队失败: {e}"))?;
+            let team = teams
+                .into_iter()
+                .next()
+                .ok_or_else(|| "当前 Apple ID 下未找到可用团队".to_string())?;
+
+            let storage_side = IosFileStorage::new(PathBuf::from(&dir_str));
+            let max_certs = MaxCertsBehavior::<fn(_) -> std::future::Ready<_>>::Revoke;
+            let cert_identity = CertificateIdentity::retrieve(
+                "SideKiteLite",
+                &account.email,
+                &mut dev_session,
+                &team,
+                &storage_side,
+                &max_certs,
+            )
+            .await
+            .map_err(|e| format!("获取或申请开发证书失败: {e}"))?;
+
+            let p12_bytes = cert_identity
+                .as_p12(&p12_pass_str)
+                .await
+                .map_err(|e| format!("导出 .p12 失败: {e}"))?;
+            fs::write(&p12_path_str, &p12_bytes)
+                .map_err(|e| format!("写入 .p12 文件失败: {e}"))?;
+
+            let app_ids_resp = dev_session
+                .list_app_ids(&team, None)
+                .await
+                .map_err(|e| format!("查询 App ID 列表失败: {e}"))?;
+
+            let target_app_id = if let Some(wanted) = &bundle_opt {
+                if let Some(found) = app_ids_resp.app_ids.iter().find(|a| a.identifier.contains(wanted)) {
+                    found.clone()
+                } else {
+                    let full_id = if wanted.ends_with(&team.team_id) {
+                        wanted.clone()
+                    } else {
+                        format!("{wanted}.{}", team.team_id)
+                    };
+                    dev_session
+                        .add_app_id(&team, "SideKiteLite", &full_id, None)
+                        .await
+                        .map_err(|e| format!("注册 App ID ({full_id}) 失败: {e}"))?
+                }
+            } else if let Some(first) = app_ids_resp.app_ids.into_iter().next() {
+                first
+            } else {
+                let default_id = format!("com.zhosix.sidekitelite.{}", team.team_id);
+                dev_session
+                    .add_app_id(&team, "SideKiteLite", &default_id, None)
+                    .await
+                    .map_err(|e| format!("创建默认 App ID 失败: {e}"))?
+            };
+
+            let profile = dev_session
+                .download_team_provisioning_profile(&team, &target_app_id, None)
+                .await
+                .map_err(|e| format!("下载描述文件失败: {e}"))?;
+
+            fs::write(&profile_path_str, profile.encoded_profile.as_ref())
+                .map_err(|e| format!("写入 .mobileprovision 文件失败: {e}"))?;
+
+            Ok(())
+        })
+    }));
+
+    match guarded {
+        Ok(Ok(())) => true,
+        Ok(Err(err_str)) => {
+            if !out_error.is_null() {
+                unsafe { *out_error = to_cstring_ptr(&err_str); }
+            }
+            false
+        }
+        Err(_) => {
+            if !out_error.is_null() {
+                unsafe { *out_error = to_cstring_ptr("Rust 拉取证书与描述文件发生内部异常"); }
             }
             false
         }
