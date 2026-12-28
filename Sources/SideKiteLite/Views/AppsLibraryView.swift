@@ -182,10 +182,12 @@ struct AppsLibraryView: View {
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
 
-                                if app.expiresAt != nil {
-                                    Text(app.isExpired ? "已过期" : "剩余 \(app.remainingDays) 天")
-                                        .font(.caption2)
-                                        .foregroundStyle(app.isExpired ? .red : .green)
+                                if let expiresAt = app.expiresAt {
+                                    TimelineView(.periodic(from: .now, by: 1.0)) { context in
+                                        Text(formatRemainingTime(until: expiresAt, now: context.date))
+                                            .font(.caption2.monospacedDigit())
+                                            .foregroundStyle(expiresAt <= context.date ? .red : .green)
+                                    }
                                 }
                             }
 
@@ -240,6 +242,21 @@ struct AppsLibraryView: View {
             }
         }
         .listStyle(.insetGrouped)
+    }
+
+    private func formatRemainingTime(until expiresAt: Date, now: Date) -> String {
+        let diff = Int(expiresAt.timeIntervalSince(now))
+        if diff <= 0 {
+            return "已过期"
+        }
+        let days = diff / 86400
+        let hours = (diff % 86400) / 3600
+        let minutes = (diff % 3600) / 60
+        let seconds = diff % 60
+        if days > 0 {
+            return String(format: "剩余 %d 天 %02d:%02d:%02d", days, hours, minutes, seconds)
+        }
+        return String(format: "剩余 %02d:%02d:%02d", hours, minutes, seconds)
     }
 }
 

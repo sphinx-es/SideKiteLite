@@ -403,12 +403,31 @@ final class AppStoreState: ObservableObject {
             bundleIDs.append(selfBundleID)
         }
 
-        batchRenewalStatus = "正在单次登录并极速续签 \(bundleIDs.count) 个应用..."
+        batchRenewalStatus = "正在登录并准备续签 \(bundleIDs.count) 个应用..."
+        RenewalScheduler.shared.updateRenewalProgressNotification(
+            title: "SideKite Lite 正在续签",
+            body: "正在连接 Apple ID 并准备续签（共 \(bundleIDs.count) 个）..."
+        )
         do {
             let renewedCount = try await AppleIDAuthService.shared.batchRenewProfiles(
                 account: account,
                 pairingPath: directPairingURL.path,
                 bundleIDs: bundleIDs,
+                onProgress: { [weak self] current, total, bid in
+                    guard let self else { return }
+                    let displayName: String
+                    if bid == selfBundleID {
+                        displayName = "SideKite Lite（自身）"
+                    } else {
+                        displayName = self.apps.first(where: { $0.bundleID == bid })?.displayName ?? bid
+                    }
+                    let msg = "正在续签第 \(current)/\(total) 个：\(displayName)"
+                    self.batchRenewalStatus = msg
+                    RenewalScheduler.shared.updateRenewalProgressNotification(
+                        title: "SideKite Lite 续签进度 (\(current)/\(total))",
+                        body: msg
+                    )
+                },
                 onTwoFactorRequested: onTwoFactorRequested
             )
             for app in targets {
@@ -421,9 +440,11 @@ final class AppStoreState: ObservableObject {
             saveState()
             signingState = .completed("全部续签完成（共 \(renewedCount) 个）")
             batchRenewalStatus = "全部续签完成：共 \(renewedCount) 个应用（含自身，无需退出）"
+            RenewalScheduler.shared.clearRenewalProgressNotification()
         } catch {
             signingState = .failed(error.localizedDescription)
             batchRenewalStatus = "批量续签失败：\(error.localizedDescription)"
+            RenewalScheduler.shared.clearRenewalProgressNotification()
         }
     }
 

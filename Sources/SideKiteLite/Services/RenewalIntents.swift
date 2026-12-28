@@ -8,11 +8,10 @@ struct RenewAllAppsIntent: AppIntent {
     static var openAppWhenRun: Bool = false
 
     @MainActor
-    func perform() async throws -> some IntentResult & ProvidesDialog {
+    func perform() async throws -> some IntentResult {
         let store = AppStoreState.shared
         await store.renewAllApps(onTwoFactorRequested: {})
-        let summary = store.batchRenewalStatus ?? "续签流程已执行完成"
-        return .result(dialog: IntentDialog(stringLiteral: summary))
+        return .result()
     }
 }
 
@@ -23,12 +22,11 @@ struct OpenAndRenewAllIntent: AppIntent {
     static var openAppWhenRun: Bool = true
 
     @MainActor
-    func perform() async throws -> some IntentResult & ProvidesDialog {
+    func perform() async throws -> some IntentResult {
         let store = AppStoreState.shared
         store.selectedTab = .apps
         await store.renewAllApps(onTwoFactorRequested: {})
-        let summary = store.batchRenewalStatus ?? "全部续签完成"
-        return .result(dialog: IntentDialog(stringLiteral: summary))
+        return .result()
     }
 }
 

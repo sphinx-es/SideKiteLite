@@ -31,6 +31,27 @@ private final class TwoFactorBridgeContext {
     }
 }
 
+private final class RenewalProgressBridgeContext {
+    let onProgress: (Int, Int, String) -> Void
+    init(onProgress: @escaping (Int, Int, String) -> Void) {
+        self.onProgress = onProgress
+    }
+}
+
+private func rustRenewalProgressCallback(
+    _ ctx: UnsafeMutableRawPointer?,
+    _ current: Int,
+    _ total: Int,
+    _ bundleID: UnsafePointer<CChar>
+) {
+    guard let ctx else { return }
+    let bridge = Unmanaged<RenewalProgressBridgeContext>.fromOpaque(ctx).takeUnretainedValue()
+    let bid = String(cString: bundleID)
+    DispatchQueue.main.async {
+        bridge.onProgress(current, total, bid)
+    }
+}
+
 private func rustTwoFactorCallback(_ ctx: UnsafeMutableRawPointer?) -> UnsafePointer<CChar>? {
     guard let ctx else { return nil }
     let context = Unmanaged<TwoFactorBridgeContext>.fromOpaque(ctx).takeUnretainedValue()
@@ -380,6 +401,7 @@ final class AppleIDAuthService {
         account: AppleSigningAccount,
         pairingPath: String,
         bundleIDs: [String],
+        onProgress: @escaping (Int, Int, String) -> Void = { _, _, _ in },
         onTwoFactorRequested: @escaping () -> Void
     ) async throws -> Int {
         let password = loadPasswordFromKeychain(account: account.appleID) ?? ""
@@ -393,30 +415,36 @@ final class AppleIDAuthService {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let storageDir = docs.appendingPathComponent("iloader_auth_storage", isDirectory: true).path
         let context = TwoFactorBridgeContext(onRequestCode: onTwoFactorRequested)
+        let progressContext = RenewalProgressBridgeContext(onProgress: onProgress)
         self.active2FAContext = context
 
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let ctxPtr = Unmanaged.passUnretained(context).toOpaque()
+                let progPtr = Unmanaged.passUnretained(progressContext).toOpaque()
                 var errPtr: UnsafeMutablePointer<CChar>?
 
-                let outPtr = account.appleID.withCString { emailC in
-                    password.withCString { passC in
-                        account.anisetteServerURL.withCString { aniC in
-                            storageDir.withCString { dirC in
-                                pairingPath.withCString { pairC in
-                                    jsonString.withCString { jsonC in
-                                        sidekite_batch_renew_profiles(
-                                            emailC,
-                                            passC,
-                                            aniC,
-                                            dirC,
-                                            pairC,
-                                            jsonC,
-                                            rustTwoFactorCallback,
-                                            ctxPtr,
-                                            &errPtr
-                                        )
+                let outPtr = withExtendedLifetime(progressContext) {
+                    account.appleID.withCString { emailC in
+                        password.withCString { passC in
+                            account.anisetteServerURL.withCString { aniC in
+                                storageDir.withCString { dirC in
+                                    pairingPath.withCString { pairC in
+                                        jsonString.withCString { jsonC in
+                                            sidekite_batch_renew_profiles(
+                                                emailC,
+                                                passC,
+                                                aniC,
+                                                dirC,
+                                                pairC,
+                                                jsonC,
+                                                rustRenewalProgressCallback,
+                                                progPtr,
+                                                rustTwoFactorCallback,
+                                                ctxPtr,
+                                                &errPtr
+                                            )
+                                        }
                                     }
                                 }
                             }

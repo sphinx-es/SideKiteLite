@@ -10,6 +10,7 @@ extern "C" {
 #endif
 
 typedef const char * _Nullable (*SideKiteTwoFactorFn)(void * _Nullable ctx);
+typedef void (*SideKiteRenewalProgressFn)(void * _Nullable ctx, size_t current, size_t total, const char * _Nonnull bundle_id);
 typedef void (*SideKitePairingReadyFn)(void * _Nullable ctx, uint16_t port, const char * _Nonnull service_id, const char * _Nonnull txt_json);
 typedef void (*SideKitePairingPinFn)(void * _Nullable ctx, const char * _Nonnull pin);
 
@@ -71,6 +72,8 @@ char * _Nullable sidekite_batch_renew_profiles(
     const char * _Nonnull storage_dir,
     const char * _Nonnull pairing_path,
     const char * _Nonnull bundle_ids_json,
+    SideKiteRenewalProgressFn _Nullable progress_cb,
+    void * _Nullable progress_ctx,
     SideKiteTwoFactorFn _Nonnull two_factor_cb,
     void * _Nullable two_factor_ctx,
     char * _Nullable * _Nullable out_error

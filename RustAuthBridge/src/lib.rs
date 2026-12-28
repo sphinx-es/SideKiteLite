@@ -30,6 +30,7 @@ use isideload::sideload::install::install_app_rsd;
 use rootcause::prelude::*;
 
 pub type TwoFactorFn = extern "C" fn(ctx: *mut c_void) -> *const c_char;
+pub type RenewalProgressFn = extern "C" fn(ctx: *mut c_void, current: usize, total: usize, bundle_id: *const c_char);
 pub type PairingReadyFn = extern "C" fn(ctx: *mut c_void, port: u16, service_id: *const c_char, txt_json: *const c_char);
 pub type PairingPinFn = extern "C" fn(ctx: *mut c_void, pin: *const c_char);
 
@@ -1117,6 +1118,8 @@ pub extern "C" fn sidekite_batch_renew_profiles(
     storage_dir: *const c_char,
     pairing_path: *const c_char,
     bundle_ids_json: *const c_char,
+    progress_cb: Option<RenewalProgressFn>,
+    progress_ctx: *mut c_void,
     two_factor_cb: TwoFactorFn,
     two_factor_ctx: *mut c_void,
     out_error: *mut *mut c_char,
@@ -1132,6 +1135,7 @@ pub extern "C" fn sidekite_batch_renew_profiles(
     let dir_str = unsafe { CStr::from_ptr(storage_dir) }.to_string_lossy().into_owned();
     let pair_str = unsafe { CStr::from_ptr(pairing_path) }.to_string_lossy().into_owned();
     let bids_json_str = unsafe { CStr::from_ptr(bundle_ids_json) }.to_string_lossy().into_owned();
+    let prog_ctx_addr = progress_ctx as usize;
     let ctx_addr = two_factor_ctx as usize;
 
     let guarded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<String, String> {
@@ -1194,10 +1198,15 @@ pub extern "C" fn sidekite_batch_renew_profiles(
                 .await
                 .map_err(|e| format!("查询 App ID 失败: {e}"))?;
 
-            let mut profiles_to_install: Vec<Vec<u8>> = Vec::new();
-            for raw_bid in &bundle_ids {
+            let mut profiles_to_install: Vec<(String, Vec<u8>)> = Vec::new();
+            let total_targets = bundle_ids.len();
+            for (idx, raw_bid) in bundle_ids.iter().enumerate() {
                 let bid = raw_bid.trim();
                 if bid.is_empty() { continue; }
+                if let Some(cb) = progress_cb {
+                    let c_bid = CString::new(bid).unwrap_or_default();
+                    cb(prog_ctx_addr as *mut c_void, idx + 1, total_targets, c_bid.as_ptr());
+                }
                 let target_id_str = if bid.ends_with(&team_suffix) {
                     bid.to_string()
                 } else {
@@ -1217,7 +1226,7 @@ pub extern "C" fn sidekite_batch_renew_profiles(
                     .download_team_provisioning_profile(&team, &target_app_id, None)
                     .await
                     .map_err(|e| format!("下载 {target_id_str} 描述文件失败: {e}"))?;
-                profiles_to_install.push(profile.encoded_profile.as_ref().to_vec());
+                profiles_to_install.push((bid.to_string(), profile.encoded_profile.as_ref().to_vec()));
             }
 
             let ldprobe_ips = enumerate_ldprobe_ipv4s();
@@ -1286,7 +1295,12 @@ pub extern "C" fn sidekite_batch_renew_profiles(
                 .map_err(|e| format!("连接 misagent 失败: {e}"))?;
 
             let mut installed_count = 0usize;
-            for prof_bytes in profiles_to_install {
+            let total_install = profiles_to_install.len();
+            for (idx, (bid, prof_bytes)) in profiles_to_install.into_iter().enumerate() {
+                if let Some(cb) = progress_cb {
+                    let c_bid = CString::new(bid.as_str()).unwrap_or_default();
+                    cb(prog_ctx_addr as *mut c_void, idx + 1, total_install, c_bid.as_ptr());
+                }
                 misagent
                     .install(prof_bytes)
                     .await

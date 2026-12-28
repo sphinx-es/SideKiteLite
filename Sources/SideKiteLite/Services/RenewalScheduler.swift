@@ -54,4 +54,22 @@ final class RenewalScheduler {
         let req = UNNotificationRequest(identifier: "expire-\(app.id.uuidString)", content: content, trigger: trigger)
         UNUserNotificationCenter.current().add(req)
     }
+
+    private let batchProgressNotificationID = "sidekite_batch_renew_progress"
+
+    func updateRenewalProgressNotification(title: String, body: String) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = nil
+        content.interruptionLevel = .active
+        let req = UNNotificationRequest(identifier: batchProgressNotificationID, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(req)
+    }
+
+    func clearRenewalProgressNotification() {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [batchProgressNotificationID])
+        center.removeDeliveredNotifications(withIdentifiers: [batchProgressNotificationID])
+    }
 }
