@@ -644,6 +644,7 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                     label: "SideKiteLite".to_string(),
                 };
 
+                let initial_hb = HeartbeatClient::connect(&ldprobe_provider).await.ok();
                 let hb_task = {
                     let hb_ip = ip;
                     let hb_pf = ldprobe_provider.pairing_file.clone();
@@ -653,8 +654,12 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                             pairing_file: hb_pf,
                             label: "SideKiteLite-HB".to_string(),
                         };
+                        let mut current_hb = initial_hb;
                         loop {
-                            if let Ok(mut hb) = HeartbeatClient::connect(&hb_provider).await {
+                            if current_hb.is_none() {
+                                current_hb = HeartbeatClient::connect(&hb_provider).await.ok();
+                            }
+                            if let Some(ref mut hb) = current_hb {
                                 let mut interval = 30u64;
                                 loop {
                                     match hb.get_marco(interval).await {
@@ -667,6 +672,7 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                                         Err(_) => break,
                                     }
                                 }
+                                current_hb = None;
                             }
                             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
                         }
@@ -1009,6 +1015,7 @@ pub extern "C" fn sidekite_p12_sign_and_install_ipa(
             };
 
             use idevice::heartbeat::HeartbeatClient;
+            let initial_hb = HeartbeatClient::connect(&ldprobe_provider).await.ok();
             let hb_task = {
                 let hb_ip = ip;
                 let hb_pf = ldprobe_provider.pairing_file.clone();
@@ -1018,8 +1025,12 @@ pub extern "C" fn sidekite_p12_sign_and_install_ipa(
                         pairing_file: hb_pf,
                         label: "SideKiteLite-HB".to_string(),
                     };
+                    let mut current_hb = initial_hb;
                     loop {
-                        if let Ok(mut hb) = HeartbeatClient::connect(&hb_provider).await {
+                        if current_hb.is_none() {
+                            current_hb = HeartbeatClient::connect(&hb_provider).await.ok();
+                        }
+                        if let Some(ref mut hb) = current_hb {
                             let mut interval = 30u64;
                             loop {
                                 match hb.get_marco(interval).await {
@@ -1032,6 +1043,7 @@ pub extern "C" fn sidekite_p12_sign_and_install_ipa(
                                     Err(_) => break,
                                 }
                             }
+                            current_hb = None;
                         }
                         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
                     }
