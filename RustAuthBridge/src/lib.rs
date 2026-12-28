@@ -665,7 +665,7 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                         Some(&pairing_bytes),
                     )
                     .await
-                    .map_err(|e| format!("免 VPN 直连安装失败: {e}"))?;
+                    .map_err(|e| format!("免 VPN 直连安装失败: {e:?}"))?;
                 return Ok(());
             }
 
