@@ -78,11 +78,54 @@ async fn diagnose_afc(provider: &LdprobeProvider) -> String {
             lines.push(format!("lockdown.start_session={:?}", legacy));
             if let Ok((port, ssl)) = ld.start_service("com.apple.afc").await {
                 lines.push(format!("afc=(port:{port}, ssl:{ssl})"));
-                // 测试纯明文 AFC（不走 start_session TLS）
                 if let Ok(raw_dev) = provider.connect(port).await {
                     let mut plain_afc = AfcClient::new(raw_dev);
                     let plain_res = plain_afc.get_device_info().await;
                     lines.push(format!("plain_afc.get_device_info={:?}", plain_res));
+                }
+                // 测试强制 TLS 1.2 连接 AFC
+                if let Ok(tcp) = connect_ldprobe_socket(provider.local_ip, port).await {
+                    let mut root_store = rustls::RootCertStore::empty();
+                    let _ = root_store.add(pf.root_certificate.clone());
+                    if let Ok(key) = rustls::pki_types::PrivateKeyDer::from_pem_slice(&pf.host_private_key) {
+                        let cfg = rustls::ClientConfig::builder_with_protocol_versions(&[&rustls::version::TLS12])
+                            .with_root_certificates(root_store)
+                            .with_client_auth_cert(vec![pf.host_certificate.clone()], key);
+                        if let Ok(mut cfg) = cfg {
+                            #[derive(Debug)]
+                            struct NoVerify;
+                            impl rustls::client::danger::ServerCertVerifier for NoVerify {
+                                fn verify_server_cert(&self, _: &rustls::pki_types::CertificateDer<'_>, _: &[rustls::pki_types::CertificateDer<'_>], _: &rustls::pki_types::ServerName<'_>, _: &[u8], _: rustls::pki_types::UnixTime) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+                                    Ok(rustls::client::danger::ServerCertVerified::assertion())
+                                }
+                                fn verify_tls12_signature(&self, _: &[u8], _: &rustls::pki_types::CertificateDer<'_>, _: &rustls::DigitallySignedStruct) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+                                    Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+                                }
+                                fn verify_tls13_signature(&self, _: &[u8], _: &rustls::pki_types::CertificateDer<'_>, _: &rustls::DigitallySignedStruct) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+                                    Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+                                }
+                                fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+                                    vec![
+                                        rustls::SignatureScheme::RSA_PKCS1_SHA256,
+                                        rustls::SignatureScheme::ECDSA_NISTP256_SHA256,
+                                        rustls::SignatureScheme::RSA_PSS_SHA256,
+                                        rustls::SignatureScheme::RSA_PKCS1_SHA1,
+                                    ]
+                                }
+                            }
+                            cfg.dangerous().set_certificate_verifier(std::sync::Arc::new(NoVerify));
+                            let conn = tokio_rustls::TlsConnector::from(std::sync::Arc::new(cfg));
+                            let sni = rustls::pki_types::ServerName::try_from("Device").unwrap();
+                            match conn.connect(sni, tcp).await {
+                                Ok(tls_stream) => {
+                                    let idev = Idevice::new(Box::new(tls_stream), "tls12-afc".to_string());
+                                    let mut afc12 = AfcClient::new(idev);
+                                    lines.push(format!("tls12_afc.get_device_info={:?}", afc12.get_device_info().await));
+                                }
+                                Err(e) => lines.push(format!("tls12_afc.handshake_err={:?}", e)),
+                            }
+                        }
+                    }
                 }
             }
             let ip_res = ld.start_service("com.apple.mobile.installation_proxy").await;
