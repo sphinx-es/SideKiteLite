@@ -8,10 +8,10 @@ struct RenewAllAppsIntent: AppIntent {
     static var openAppWhenRun: Bool = false
 
     @MainActor
-    func perform() async throws -> some IntentResult {
+    func perform() async throws -> some IntentResult & ReturnsValue<String> {
         let store = AppStoreState.shared
-        await store.renewAllApps(onTwoFactorRequested: {})
-        return .result()
+        let res = await store.renewAllApps(onTwoFactorRequested: {})
+        return .result(value: res.message)
     }
 }
 
@@ -22,11 +22,11 @@ struct OpenAndRenewAllIntent: AppIntent {
     static var openAppWhenRun: Bool = true
 
     @MainActor
-    func perform() async throws -> some IntentResult {
+    func perform() async throws -> some IntentResult & ReturnsValue<String> {
         let store = AppStoreState.shared
         store.selectedTab = .apps
-        await store.renewAllApps(onTwoFactorRequested: {})
-        return .result()
+        let res = await store.renewAllApps(onTwoFactorRequested: {})
+        return .result(value: res.message)
     }
 }
 

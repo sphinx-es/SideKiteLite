@@ -1,3 +1,4 @@
+import ActivityKit
 import Foundation
 import BackgroundTasks
 import UserNotifications
@@ -56,20 +57,86 @@ final class RenewalScheduler {
     }
 
     private let batchProgressNotificationID = "sidekite_batch_renew_progress"
+    private var currentRenewalActivity: Activity<RenewalActivityAttributes>?
 
-    func updateRenewalProgressNotification(title: String, body: String) {
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
-        content.sound = nil
-        content.interruptionLevel = .active
-        let req = UNNotificationRequest(identifier: batchProgressNotificationID, content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(req)
+    @discardableResult
+    func startRenewalLiveActivity(totalCount: Int) -> Bool {
+        // 先结束遗留的旧实时活动，确保屏幕上始终只有一个浮窗
+        for existing in Activity<RenewalActivityAttributes>.activities {
+            Task {
+                await existing.end(nil, dismissalPolicy: .immediate)
+            }
+        }
+        currentRenewalActivity = nil
+
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+            return false
+        }
+
+        let attributes = RenewalActivityAttributes(title: "ID 签续签")
+        let state = RenewalActivityAttributes.ContentState(
+            statusText: "准备中 · 已完成 0/\(totalCount)",
+            completedCount: 0,
+            totalCount: totalCount,
+            percentage: 0,
+            isFinished: false,
+            isSuccess: true
+        )
+        do {
+            let content = ActivityContent(state: state, staleDate: nil)
+            currentRenewalActivity = try Activity.request(
+                attributes: attributes,
+                content: content,
+                pushType: nil
+            )
+            return true
+        } catch {
+            return false
+        }
     }
 
-    func clearRenewalProgressNotification() {
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [batchProgressNotificationID])
-        center.removeDeliveredNotifications(withIdentifiers: [batchProgressNotificationID])
+    func updateRenewalLiveActivity(completedCount: Int, totalCount: Int, currentName: String) {
+        guard let activity = currentRenewalActivity else { return }
+        let safeTotal = max(totalCount, 1)
+        let pct = min(max(Int((Double(completedCount) / Double(safeTotal)) * 100.0), 5), 95)
+        let state = RenewalActivityAttributes.ContentState(
+            statusText: "正在续签：\(currentName) · 已完成 \(completedCount)/\(totalCount)",
+            completedCount: completedCount,
+            totalCount: totalCount,
+            percentage: pct,
+            isFinished: false,
+            isSuccess: true
+        )
+        Task {
+            await activity.update(ActivityContent(state: state, staleDate: nil))
+        }
+    }
+
+    func finishRenewalLiveActivity(totalCount: Int, success: Bool, statusText: String) {
+        if let activity = currentRenewalActivity {
+            let state = RenewalActivityAttributes.ContentState(
+                statusText: statusText,
+                completedCount: success ? totalCount : 0,
+                totalCount: totalCount,
+                percentage: success ? 100 : 0,
+                isFinished: true,
+                isSuccess: success
+            )
+            currentRenewalActivity = nil
+            Task {
+                let finalContent = ActivityContent(state: state, staleDate: nil)
+                await activity.update(finalContent)
+                await activity.end(finalContent, dismissalPolicy: .after(Date().addingTimeInterval(3.5)))
+            }
+        } else {
+            // 实时活动未开启时，仅在最终结束时发送一次结果通知，不中途连续弹新横幅
+            let content = UNMutableNotificationContent()
+            content.title = success ? "SideKite Lite 全部续签完成" : "SideKite Lite 续签失败"
+            content.body = statusText
+            content.sound = nil
+            content.interruptionLevel = .active
+            let req = UNNotificationRequest(identifier: batchProgressNotificationID, content: content, trigger: nil)
+            UNUserNotificationCenter.current().add(req)
+        }
     }
 }

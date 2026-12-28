@@ -379,16 +379,21 @@ final class AppStoreState: ObservableObject {
         }
     }
 
-    func renewAllApps(onTwoFactorRequested: @escaping () -> Void) async {
-        guard !isBatchRenewing else { return }
+    @discardableResult
+    func renewAllApps(onTwoFactorRequested: @escaping () -> Void) async -> (success: Bool, count: Int, message: String) {
+        guard !isBatchRenewing else {
+            return (false, 0, "正在续签中，请稍候")
+        }
         guard let account = accounts.first else {
-            batchRenewalStatus = "续签失败：请先在「签名」页登录 Apple ID"
-            return
+            let msg = "续签失败：请先在「签名」页登录 Apple ID"
+            batchRenewalStatus = msg
+            return (false, 0, msg)
         }
         let directPairingURL = documentsDir.appendingPathComponent("direct_pairing.mobiledevicepairing")
         guard fileManager.fileExists(atPath: directPairingURL.path) else {
-            batchRenewalStatus = "续签失败：请先在「工具」页导入免 VPN 直连配对文件"
-            return
+            let msg = "续签失败：请先在「工具」页导入免 VPN 直连配对文件"
+            batchRenewalStatus = msg
+            return (false, 0, msg)
         }
 
         isBatchRenewing = true
@@ -404,10 +409,7 @@ final class AppStoreState: ObservableObject {
         }
 
         batchRenewalStatus = "正在登录并准备续签 \(bundleIDs.count) 个应用..."
-        RenewalScheduler.shared.updateRenewalProgressNotification(
-            title: "SideKite Lite 正在续签",
-            body: "正在连接 Apple ID 并准备续签（共 \(bundleIDs.count) 个）..."
-        )
+        RenewalScheduler.shared.startRenewalLiveActivity(totalCount: bundleIDs.count)
         do {
             let renewedCount = try await AppleIDAuthService.shared.batchRenewProfiles(
                 account: account,
@@ -423,9 +425,10 @@ final class AppStoreState: ObservableObject {
                     }
                     let msg = "正在续签第 \(current)/\(total) 个：\(displayName)"
                     self.batchRenewalStatus = msg
-                    RenewalScheduler.shared.updateRenewalProgressNotification(
-                        title: "SideKite Lite 续签进度 (\(current)/\(total))",
-                        body: msg
+                    RenewalScheduler.shared.updateRenewalLiveActivity(
+                        completedCount: max(current - 1, 0),
+                        totalCount: total,
+                        currentName: displayName
                     )
                 },
                 onTwoFactorRequested: onTwoFactorRequested
@@ -438,13 +441,25 @@ final class AppStoreState: ObservableObject {
                 }
             }
             saveState()
-            signingState = .completed("全部续签完成（共 \(renewedCount) 个）")
+            let doneSummary = "全部完成（共 \(renewedCount) 个）"
+            signingState = .completed(doneSummary)
             batchRenewalStatus = "全部续签完成：共 \(renewedCount) 个应用（含自身，无需退出）"
-            RenewalScheduler.shared.clearRenewalProgressNotification()
+            RenewalScheduler.shared.finishRenewalLiveActivity(
+                totalCount: bundleIDs.count,
+                success: true,
+                statusText: "全部完成 · 已完成 \(renewedCount)/\(bundleIDs.count)"
+            )
+            return (true, renewedCount, doneSummary)
         } catch {
+            let errMsg = "批量续签失败：\(error.localizedDescription)"
             signingState = .failed(error.localizedDescription)
-            batchRenewalStatus = "批量续签失败：\(error.localizedDescription)"
-            RenewalScheduler.shared.clearRenewalProgressNotification()
+            batchRenewalStatus = errMsg
+            RenewalScheduler.shared.finishRenewalLiveActivity(
+                totalCount: bundleIDs.count,
+                success: false,
+                statusText: errMsg
+            )
+            return (false, 0, errMsg)
         }
     }
 

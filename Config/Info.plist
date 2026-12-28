@@ -34,6 +34,8 @@
     <string>1</string>
     <key>LSRequiresIPhoneOS</key>
     <true/>
+    <key>NSSupportsLiveActivities</key>
+    <true/>
     <key>MinimumOSVersion</key>
     <string>17.0</string>
     <key>UIDeviceFamily</key>
