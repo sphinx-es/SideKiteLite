@@ -158,7 +158,11 @@ final class AppleIDAuthService {
 
             browser.browseResultsChangedHandler = { results, _ in
                 guard let first = results.first else { return }
-                let conn = NWConnection(to: first.endpoint, using: .tcp)
+                let params = NWParameters.tcp
+                if let ipOpts = params.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options {
+                    ipOpts.version = .v4
+                }
+                let conn = NWConnection(to: first.endpoint, using: params)
                 activeConn = conn
                 conn.stateUpdateHandler = { state in
                     if case .ready = state,
