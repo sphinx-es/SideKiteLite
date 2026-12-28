@@ -16,7 +16,8 @@ use isideload::sideload::builder::{ExtensionsBehavior, ExtensionsBehaviorSelecti
 use isideload::sideload::cert_identity::CertificateIdentity;
 use isideload::sideload::sideloader::Sideloader;
 use isideload::util::storage::SideloadingStorage;
-use idevice::{Idevice, IdeviceError};
+use idevice::{Idevice, IdeviceError, IdeviceService};
+use idevice::heartbeat::HeartbeatClient;
 use idevice::pairing_file::PairingFile;
 use idevice::provider::{IdeviceProvider, TcpProvider};
 use idevice::remote_pairing::{
