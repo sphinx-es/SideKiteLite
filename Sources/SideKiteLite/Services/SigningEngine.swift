@@ -139,7 +139,7 @@ final class AppStoreState: ObservableObject {
                 RenewalScheduler.shared.scheduleExpirationAlert(for: apps[idx])
             }
             saveState()
-            signingState = .completed("已通过 \(account.appleID) 与 LocalDevVPN 真签名并安装到设备")
+            signingState = .completed("已通过 \(account.appleID) 真签名并安装到设备")
         } catch {
             signingState = .failed(error.localizedDescription)
         }

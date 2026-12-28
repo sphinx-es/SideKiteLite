@@ -1,6 +1,8 @@
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::fs;
+use std::future::Future;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::Mutex;
 
 use isideload::anisette::remote_v3::{DEFAULT_ANISETTE_V3_URL, RemoteV3AnisetteProvider};
@@ -12,8 +14,9 @@ use isideload::sideload::TeamSelection;
 use isideload::sideload::builder::{ExtensionsBehavior, ExtensionsBehaviorSelection, MaxCertsBehavior};
 use isideload::sideload::sideloader::Sideloader;
 use isideload::util::storage::SideloadingStorage;
+use idevice::{Idevice, IdeviceError};
 use idevice::pairing_file::PairingFile;
-use idevice::provider::TcpProvider;
+use idevice::provider::{IdeviceProvider, TcpProvider};
 use idevice::remote_pairing::{
     PairableHost, PairableHostInfo, RemotePairingClient, RpPairingFile, RpPairingSocket,
     connect_tls_psk_tunnel_native,
@@ -26,6 +29,240 @@ use rootcause::prelude::*;
 pub type TwoFactorFn = extern "C" fn(ctx: *mut c_void) -> *const c_char;
 pub type PairingReadyFn = extern "C" fn(ctx: *mut c_void, port: u16, service_id: *const c_char, txt_json: *const c_char);
 pub type PairingPinFn = extern "C" fn(ctx: *mut c_void, pin: *const c_char);
+
+#[derive(Debug)]
+struct LdprobeProvider {
+    local_ip: std::net::Ipv4Addr,
+    pairing_file: PairingFile,
+    label: String,
+}
+
+impl IdeviceProvider for LdprobeProvider {
+    fn connect(
+        &self,
+        port: u16,
+    ) -> Pin<Box<dyn Future<Output = Result<Idevice, IdeviceError>> + Send>> {
+        let local_ip = self.local_ip;
+        let label = self.label.clone();
+        Box::pin(async move {
+            let stream = connect_ldprobe_socket(local_ip, port).await?;
+            Ok(Idevice::new(Box::new(stream), label))
+        })
+    }
+
+    fn label(&self) -> &str {
+        &self.label
+    }
+
+    fn get_pairing_file(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = Result<PairingFile, IdeviceError>> + Send>> {
+        let pairing_file = self.pairing_file.clone();
+        Box::pin(async move { Ok(pairing_file) })
+    }
+}
+
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+fn enumerate_ldprobe_ipv4s() -> Vec<(String, std::net::Ipv4Addr)> {
+    use std::collections::HashSet;
+    let mut out: Vec<(u8, String, std::net::Ipv4Addr)> = Vec::new();
+    let mut seen: HashSet<std::net::Ipv4Addr> = HashSet::new();
+    unsafe {
+        let mut addrs: *mut libc::ifaddrs = std::ptr::null_mut();
+        if libc::getifaddrs(&mut addrs) != 0 || addrs.is_null() {
+            return Vec::new();
+        }
+        let mut cur = addrs;
+        while !cur.is_null() {
+            let ifa = &*cur;
+            cur = ifa.ifa_next;
+            if ifa.ifa_addr.is_null() || ifa.ifa_name.is_null() {
+                continue;
+            }
+            if (*ifa.ifa_addr).sa_family as i32 != libc::AF_INET {
+                continue;
+            }
+            let flags = ifa.ifa_flags;
+            let up = (flags & libc::IFF_UP as u32) != 0;
+            let running = (flags & libc::IFF_RUNNING as u32) != 0;
+            let loopback = (flags & libc::IFF_LOOPBACK as u32) != 0;
+            let p2p = (flags & libc::IFF_POINTOPOINT as u32) != 0;
+            if !up || !running || loopback || p2p {
+                continue;
+            }
+            let name = CStr::from_ptr(ifa.ifa_name).to_string_lossy().into_owned();
+            if name.starts_with("pdp")
+                || name.starts_with("utun")
+                || name.starts_with("ipsec")
+                || name.starts_with("awdl")
+                || name.starts_with("llw")
+            {
+                continue;
+            }
+            let sin = &*(ifa.ifa_addr as *const libc::sockaddr_in);
+            let ip = std::net::Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr));
+            if ip.is_loopback() || ip.is_unspecified() || !seen.insert(ip) {
+                continue;
+            }
+            let prio = if name == "en0" {
+                0
+            } else if name.starts_with("bridge") {
+                1
+            } else if name.starts_with("en") {
+                2
+            } else {
+                3
+            };
+            out.push((prio, name, ip));
+        }
+        libc::freeifaddrs(addrs);
+    }
+    out.sort_by_key(|(prio, name, _)| (*prio, name.clone()));
+    out.into_iter().map(|(_, name, ip)| (name, ip)).collect()
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "macos")))]
+fn enumerate_ldprobe_ipv4s() -> Vec<(String, std::net::Ipv4Addr)> {
+    Vec::new()
+}
+
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+async fn connect_ldprobe_socket(
+    local_ip: std::net::Ipv4Addr,
+    port: u16,
+) -> std::io::Result<tokio::net::TcpStream> {
+    use std::os::unix::io::FromRawFd;
+
+    struct FdGuard(libc::c_int);
+    impl Drop for FdGuard {
+        fn drop(&mut self) {
+            if self.0 >= 0 {
+                unsafe { libc::close(self.0); }
+            }
+        }
+    }
+
+    const DARWIN_IPV6_BOUND_IF: libc::c_int = 125;
+
+    let fd = unsafe { libc::socket(libc::AF_INET6, libc::SOCK_STREAM, 0) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let guard = FdGuard(fd);
+
+    unsafe {
+        let one: libc::c_int = 1;
+        libc::setsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_NOSIGPIPE,
+            &one as *const _ as *const c_void,
+            std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+        );
+
+        let zero: libc::c_int = 0;
+        libc::setsockopt(
+            fd,
+            libc::IPPROTO_IPV6,
+            libc::IPV6_V6ONLY,
+            &zero as *const _ as *const c_void,
+            std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+        );
+
+        let lo0 = CString::new("lo0").unwrap();
+        let lo_idx = libc::if_nametoindex(lo0.as_ptr());
+        if lo_idx != 0 {
+            libc::setsockopt(
+                fd,
+                libc::IPPROTO_IPV6,
+                DARWIN_IPV6_BOUND_IF,
+                &lo_idx as *const _ as *const c_void,
+                std::mem::size_of::<u32>() as libc::socklen_t,
+            );
+        }
+
+        let octets = local_ip.octets();
+        let mut mapped_bytes = [0u8; 16];
+        mapped_bytes[10] = 0xff;
+        mapped_bytes[11] = 0xff;
+        mapped_bytes[12..16].copy_from_slice(&octets);
+
+        let mut src_addr: libc::sockaddr_in6 = std::mem::zeroed();
+        src_addr.sin6_len = std::mem::size_of::<libc::sockaddr_in6>() as u8;
+        src_addr.sin6_family = libc::AF_INET6 as libc::sa_family_t;
+        src_addr.sin6_port = 0;
+        src_addr.sin6_addr.s6_addr = mapped_bytes;
+
+        if libc::bind(
+            fd,
+            &src_addr as *const libc::sockaddr_in6 as *const libc::sockaddr,
+            std::mem::size_of::<libc::sockaddr_in6>() as libc::socklen_t,
+        ) != 0
+        {
+            return Err(std::io::Error::last_os_error());
+        }
+
+        let fl = libc::fcntl(fd, libc::F_GETFL, 0);
+        if fl < 0 || libc::fcntl(fd, libc::F_SETFL, fl | libc::O_NONBLOCK) != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+
+        let mut dst_addr: libc::sockaddr_in6 = std::mem::zeroed();
+        dst_addr.sin6_len = std::mem::size_of::<libc::sockaddr_in6>() as u8;
+        dst_addr.sin6_family = libc::AF_INET6 as libc::sa_family_t;
+        dst_addr.sin6_port = port.to_be();
+        dst_addr.sin6_addr.s6_addr = mapped_bytes;
+
+        let rc = libc::connect(
+            fd,
+            &dst_addr as *const libc::sockaddr_in6 as *const libc::sockaddr,
+            std::mem::size_of::<libc::sockaddr_in6>() as libc::socklen_t,
+        );
+        if rc != 0 {
+            let err = std::io::Error::last_os_error();
+            let raw = err.raw_os_error().unwrap_or(0);
+            if raw != libc::EINPROGRESS && raw != libc::EWOULDBLOCK {
+                return Err(err);
+            }
+            let mut pfd = libc::pollfd {
+                fd,
+                events: libc::POLLOUT,
+                revents: 0,
+            };
+            let polled = libc::poll(&mut pfd, 1, 2000);
+            if polled == 0 {
+                return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "ldprobe connect timeout"));
+            }
+            if polled < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            let mut so_err: libc::c_int = 0;
+            let mut so_len = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
+            libc::getsockopt(
+                fd,
+                libc::SOL_SOCKET,
+                libc::SO_ERROR,
+                &mut so_err as *mut _ as *mut c_void,
+                &mut so_len,
+            );
+            if so_err != 0 {
+                return Err(std::io::Error::from_raw_os_error(so_err));
+            }
+        }
+    }
+
+    let std_stream = unsafe { std::net::TcpStream::from_raw_fd(fd) };
+    std::mem::forget(guard);
+    tokio::net::TcpStream::from_std(std_stream)
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "macos")))]
+async fn connect_ldprobe_socket(
+    _local_ip: std::net::Ipv4Addr,
+    _port: u16,
+) -> std::io::Result<tokio::net::TcpStream> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "ldprobe requires iOS/macOS"))
+}
 
 struct IosFileStorage {
     dir: PathBuf,
@@ -369,12 +606,44 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                 return Ok(());
             };
 
+            let ldprobe_ips = enumerate_ldprobe_ipv4s();
+            let mut chosen_ldprobe_ip: Option<std::net::Ipv4Addr> = None;
+            let mut probe_errs = Vec::new();
+            for (iface, ip) in &ldprobe_ips {
+                match connect_ldprobe_socket(*ip, 62078).await {
+                    Ok(_) => {
+                        chosen_ldprobe_ip = Some(*ip);
+                        break;
+                    }
+                    Err(e) => {
+                        probe_errs.push(format!("ldprobe({iface}:{ip}:62078): {e}"));
+                    }
+                }
+            }
+
+            if let Some(ip) = chosen_ldprobe_ip {
+                let ldprobe_provider = LdprobeProvider {
+                    local_ip: ip,
+                    pairing_file,
+                    label: "SideKiteLite".to_string(),
+                };
+                sideloader
+                    .install_app(
+                        &ldprobe_provider,
+                        PathBuf::from(&ipa_str),
+                        None::<fn(f32) -> std::future::Ready<()>>,
+                        Some(&pairing_bytes),
+                    )
+                    .await
+                    .map_err(|e| format!("免 VPN 直连安装失败: {e}"))?;
+                return Ok(());
+            }
+
             let candidates = [
                 std::net::IpAddr::V4(std::net::Ipv4Addr::new(10, 7, 0, 1)),
                 std::net::IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, 1)),
             ];
             let mut chosen_ip = candidates[0];
-            let mut probe_errs = Vec::new();
             let mut found = false;
             for ip in candidates {
                 let sock = std::net::SocketAddr::new(ip, 62078);
@@ -390,7 +659,10 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                 }
             }
             if !found {
-                return Err(format!("无法连接本机 lockdownd 端口 62078（{}）。请确认 LocalDevVPN 已真正连接。", probe_errs.join("; ")));
+                return Err(format!(
+                    "无法连接本机 lockdownd 端口 62078（{}）。免 VPN 直连请开启 Wi-Fi 或个人热点（允许他人加入），或开启 LocalDevVPN。",
+                    probe_errs.join("; ")
+                ));
             }
 
             let tcp_provider = TcpProvider {
@@ -408,7 +680,7 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                     Some(&pairing_bytes),
                 )
                 .await
-                .map_err(|e| format!("安装失败（请确认已开启 LocalDevVPN）: {e}"))?;
+                .map_err(|e| format!("安装失败: {e}"))?;
 
             Ok(())
         })

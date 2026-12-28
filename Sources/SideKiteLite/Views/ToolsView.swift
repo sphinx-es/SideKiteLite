@@ -96,16 +96,16 @@ struct ToolsView: View {
                 } header: {
                     Text("设备配对（免电脑 / 文件导入）")
                 } footer: {
-                    Text("iOS 27+ 可点击「开始配对」，然后前往「设置 → 隐私与安全性 → 开发者模式」选择 SideKiteLite 并输入上方验证码；低于 iOS 27 请通过电脑工具导出配对文件后手动导入。")
+                    Text("已导入经典配对文件（.mobiledevicepairing / .plist）时，连接 Wi-Fi 或开启个人热点即可免 VPN 直连安装/续签；若使用 iOS 27+ 本机自我配对文件，仍需开启 LocalDevVPN。iOS 27+ 本机配对请点击「开始配对」，前往「设置 → 隐私与安全性 → 开发者模式」选择 SideKiteLite 并输入验证码。")
                 }
 
-                Section("本地回环（适配免费 Apple ID）") {
+                Section("本地回环（可选回退 / 自我配对专用）") {
                     HStack(spacing: 12) {
                         SideKiteIconBadge(systemName: "link.circle.fill", color: .teal)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("LocalDevVPN")
                                 .font(.body.weight(.medium))
-                            Text("连接设备服务前需先开启 LocalDevVPN")
+                            Text("经典配对文件在 Wi-Fi 或热点下免 VPN 直连；仅自我配对或无 Wi-Fi/热点时需开启")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
