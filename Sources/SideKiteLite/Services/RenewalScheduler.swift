@@ -58,6 +58,7 @@ final class RenewalScheduler {
 
     private let batchProgressNotificationID = "sidekite_batch_renew_progress"
     private var currentRenewalActivity: Activity<RenewalActivityAttributes>?
+    private var lastUpdateTask: Task<Void, Never>?
     private var useFallbackNotification = false
 
     private func sendFallbackProgressNotification(title: String, body: String) {
@@ -115,31 +116,37 @@ final class RenewalScheduler {
         return false
     }
 
-    func updateRenewalLiveActivity(completedCount: Int, totalCount: Int, currentName: String) {
+    func updateRenewalLiveActivity(currentIndex: Int, totalCount: Int, currentName: String) {
         let safeTotal = max(totalCount, 1)
-        let pct = min(max(Int((Double(completedCount) / Double(safeTotal)) * 100.0), 5), 95)
+        let completed = max(currentIndex - 1, 0)
+        let pct = min(max(Int(((Double(currentIndex) - 0.5) / Double(safeTotal)) * 100.0), 10), 95)
 
         if let activity = currentRenewalActivity {
             let state = RenewalActivityAttributes.ContentState(
-                statusText: "正在续签：\(currentName) · 已完成 \(completedCount)/\(totalCount)",
-                completedCount: completedCount,
+                statusText: "正在续签第 \(currentIndex)/\(totalCount) 个：\(currentName)",
+                completedCount: completed,
                 totalCount: totalCount,
                 percentage: pct,
                 isFinished: false,
                 isSuccess: true
             )
-            Task {
+            let prevTask = lastUpdateTask
+            lastUpdateTask = Task {
+                await prevTask?.value
                 await activity.update(ActivityContent(state: state, staleDate: nil))
             }
         } else if useFallbackNotification {
             sendFallbackProgressNotification(
                 title: "ID 签续签 (\(pct)%)",
-                body: "正在续签：\(currentName) · 已完成 \(completedCount)/\(totalCount)"
+                body: "正在续签第 \(currentIndex)/\(totalCount) 个：\(currentName)"
             )
         }
     }
 
-    func finishRenewalLiveActivity(totalCount: Int, success: Bool, statusText: String) {
+    func finishRenewalLiveActivity(totalCount: Int, success: Bool, statusText: String) async {
+        await lastUpdateTask?.value
+        lastUpdateTask = nil
+
         if let activity = currentRenewalActivity {
             let state = RenewalActivityAttributes.ContentState(
                 statusText: statusText,
@@ -150,11 +157,11 @@ final class RenewalScheduler {
                 isSuccess: success
             )
             currentRenewalActivity = nil
-            Task {
-                let finalContent = ActivityContent(state: state, staleDate: nil)
-                await activity.update(finalContent)
-                await activity.end(finalContent, dismissalPolicy: .after(Date().addingTimeInterval(3.5)))
-            }
+            let finalContent = ActivityContent(state: state, staleDate: nil)
+            await activity.update(finalContent)
+            // 先在顶部浮窗上停留 2.5 秒展示「100% 全部完成」，然后再自动收起
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            await activity.end(finalContent, dismissalPolicy: .immediate)
         } else {
             sendFallbackProgressNotification(
                 title: success ? "ID 签续签 (100% 全部完成)" : "ID 签续签失败",

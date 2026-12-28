@@ -431,7 +431,7 @@ final class AppStoreState: ObservableObject {
                     self.batchRenewalStatus = msg
                     onProgress?(max(current - 1, 0), total)
                     RenewalScheduler.shared.updateRenewalLiveActivity(
-                        completedCount: max(current - 1, 0),
+                        currentIndex: current,
                         totalCount: total,
                         currentName: displayName
                     )
@@ -450,7 +450,7 @@ final class AppStoreState: ObservableObject {
             onProgress?(bundleIDs.count, bundleIDs.count)
             signingState = .completed(doneSummary)
             batchRenewalStatus = "全部续签完成：共 \(renewedCount) 个应用（含自身，无需退出）"
-            RenewalScheduler.shared.finishRenewalLiveActivity(
+            await RenewalScheduler.shared.finishRenewalLiveActivity(
                 totalCount: bundleIDs.count,
                 success: true,
                 statusText: "全部完成 · 已完成 \(renewedCount)/\(bundleIDs.count)"
@@ -460,7 +460,7 @@ final class AppStoreState: ObservableObject {
             let errMsg = "批量续签失败：\(error.localizedDescription)"
             signingState = .failed(error.localizedDescription)
             batchRenewalStatus = errMsg
-            RenewalScheduler.shared.finishRenewalLiveActivity(
+            await RenewalScheduler.shared.finishRenewalLiveActivity(
                 totalCount: bundleIDs.count,
                 success: false,
                 statusText: errMsg
