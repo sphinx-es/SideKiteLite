@@ -108,8 +108,9 @@ final class LiveContainerManager: ObservableObject {
         let sandboxURL = dataDir.appendingPathComponent(app.id.uuidString)
         let execURL = appBundleURL.appendingPathComponent(app.executableName)
 
-        // 自动补齐旧容器缺失的 LC_ID_DYLIB
+        // 自动补齐旧容器缺失的 LC_ID_DYLIB 并确保可执行权限 0755
         _ = try? MachOPatcher.patchExecutableToDylib(at: execURL)
+        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: execURL.path)
 
         Task {
             var launchBundleURL = appBundleURL

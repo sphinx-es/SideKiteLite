@@ -35,6 +35,7 @@ final class MachOPatcher {
     private static let lcIdDylib: UInt32 = 0x0D
     private static let lcLoadDylinker: UInt32 = 0x0E
     private static let lcSegment64: UInt32 = 0x19
+    private static let lcRpath: UInt32 = 0x8000001C
     private static let lcMain: UInt32 = 0x80000028
 
     static func patchExecutableToDylib(at binaryURL: URL) throws -> MachOPatchResult {
@@ -110,8 +111,16 @@ final class MachOPatcher {
                     writeUInt64(0x1_0000_0000 - 0x4000, to: &data, at: cmdOffset + 24) // vmaddr
                     writeUInt64(0x4000, to: &data, at: cmdOffset + 32)               // vmsize
                 }
-            } else if cmd == lcMain && cmdSize >= 16 {
+            } else if cmd == lcMain && cmdSize >= 24 {
                 entryOffset = readUInt64(data, at: cmdOffset + 8)
+                // 将 LC_MAIN 原地替换为 LC_RPATH ("@loader_path")，避免 dyld 拒绝含 LC_MAIN 的 MH_DYLIB
+                for i in 0..<cmdSize { data[cmdOffset + i] = 0 }
+                writeUInt32(lcRpath, to: &data, at: cmdOffset)
+                writeUInt32(UInt32(cmdSize), to: &data, at: cmdOffset + 4)
+                writeUInt32(12, to: &data, at: cmdOffset + 8)
+                let rpathStr = "@loader_path\0".data(using: .utf8)!
+                let len = min(rpathStr.count, cmdSize - 12)
+                data.replaceSubrange((cmdOffset + 12)..<(cmdOffset + 12 + len), with: rpathStr.prefix(len))
             }
 
             cmdOffset += cmdSize
