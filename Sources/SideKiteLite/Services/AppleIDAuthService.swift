@@ -319,6 +319,50 @@ final class AppleIDAuthService {
         }
     }
 
+    /// 使用本地 P12 + 描述文件执行真签名并通过免 VPN iDevice 直连安装 IPA
+    func installIPAWithP12(
+        ipaPath: String,
+        p12Path: String,
+        p12Password: String,
+        profilePath: String,
+        pairingPath: String,
+        customBundleID: String
+    ) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                var errPtr: UnsafeMutablePointer<CChar>?
+                let ok = ipaPath.withCString { ipaC in
+                    p12Path.withCString { p12C in
+                        p12Password.withCString { passC in
+                            profilePath.withCString { profC in
+                                pairingPath.withCString { pairC in
+                                    customBundleID.withCString { bidC in
+                                        sidekite_p12_sign_and_install_ipa(
+                                            ipaC,
+                                            p12C,
+                                            passC,
+                                            profC,
+                                            pairC,
+                                            bidC,
+                                            &errPtr
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if ok {
+                    continuation.resume()
+                } else {
+                    let errStr = errPtr.map { String(cString: $0) } ?? "P12 签名安装失败"
+                    if let errPtr { sidekite_free_cstr(errPtr) }
+                    continuation.resume(throwing: AppleAuthError.rustLoginFailed(errStr))
+                }
+            }
+        }
+    }
+
     func savePasswordToKeychain(account: String, password: String) {
         let service = "com.zhosix.sidekite.lite.appleid"
         let passwordData = Data(password.utf8)

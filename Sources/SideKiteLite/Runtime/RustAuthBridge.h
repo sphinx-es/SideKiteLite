@@ -51,6 +51,16 @@ bool sidekite_iloader_export_cert_and_profile(
     char * _Nullable * _Nullable out_error
 );
 
+bool sidekite_p12_sign_and_install_ipa(
+    const char * _Nonnull ipa_path,
+    const char * _Nonnull p12_path,
+    const char * _Nullable p12_password,
+    const char * _Nonnull profile_path,
+    const char * _Nonnull pairing_path,
+    const char * _Nullable custom_bundle_id,
+    char * _Nullable * _Nullable out_error
+);
+
 bool sidekite_start_self_pairing(
     const char * _Nullable host_name,
     const char * _Nonnull out_pairing_path,

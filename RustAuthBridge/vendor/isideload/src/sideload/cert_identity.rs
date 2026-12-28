@@ -38,6 +38,19 @@ pub struct CertificateIdentity {
 }
 
 impl CertificateIdentity {
+    pub fn from_raw_der(cert_der: &[u8], key_pkcs8_der: &[u8]) -> Result<Self, Report> {
+        let certificate = Certificate::from_der(cert_der)
+            .map_err(|e| report!("Failed to parse X509 certificate DER: {:?}", e))?;
+        let private_key = RsaPrivateKey::from_pkcs8_der(key_pkcs8_der)
+            .map_err(|e| report!("Failed to parse PKCS8 RSA private key DER: {:?}", e))?;
+        Ok(Self {
+            machine_id: String::new(),
+            machine_name: "SideKiteLite".to_string(),
+            private_key,
+            certificate,
+        })
+    }
+
     // This implementation was mostly borrowed from Impactor (https://github.com/khcrysalis/Impactor/blob/main/crates/plume_core/src/utils/certificate.rs)
     /// Exports the certificate and private key as a PKCS#12 archive
     /// If you plan to import into SideStore/AltStore, use the machine id as the password

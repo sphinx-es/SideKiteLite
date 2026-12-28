@@ -908,6 +908,145 @@ pub extern "C" fn sidekite_iloader_export_cert_and_profile(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn sidekite_p12_sign_and_install_ipa(
+    ipa_path: *const c_char,
+    p12_path: *const c_char,
+    p12_password: *const c_char,
+    profile_path: *const c_char,
+    pairing_path: *const c_char,
+    custom_bundle_id: *const c_char,
+    out_error: *mut *mut c_char,
+) -> bool {
+    let ipa_str = unsafe { CStr::from_ptr(ipa_path) }.to_string_lossy().into_owned();
+    let p12_str = unsafe { CStr::from_ptr(p12_path) }.to_string_lossy().into_owned();
+    let p12_pass = if p12_password.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(p12_password) }.to_string_lossy().into_owned()
+    };
+    let prof_str = unsafe { CStr::from_ptr(profile_path) }.to_string_lossy().into_owned();
+    let pair_str = unsafe { CStr::from_ptr(pairing_path) }.to_string_lossy().into_owned();
+    let custom_bid = if custom_bundle_id.is_null() {
+        None
+    } else {
+        let s = unsafe { CStr::from_ptr(custom_bundle_id) }.to_string_lossy().trim().to_string();
+        if s.is_empty() { None } else { Some(s) }
+    };
+
+    let guarded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<(), String> {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = isideload::init();
+
+        let p12_bytes = fs::read(&p12_str).map_err(|e| format!("读取 .p12 文件失败: {e}"))?;
+        let pkcs12 = openssl::pkcs12::Pkcs12::from_der(&p12_bytes)
+            .map_err(|e| format!("解析 .p12 格式失败: {e}"))?;
+        let parsed = pkcs12
+            .parse2(&p12_pass)
+            .map_err(|e| format!("解析 .p12 密码或密钥失败: {e}"))?;
+        let cert = parsed
+            .cert
+            .ok_or_else(|| ".p12 文件中缺少签名证书".to_string())?;
+        let pkey = parsed
+            .pkey
+            .ok_or_else(|| ".p12 文件中缺少私钥".to_string())?;
+        let cert_der = cert.to_der().map_err(|e| format!("导出证书 DER 失败: {e}"))?;
+        let key_pkcs8_der = pkey
+            .private_key_to_pkcs8()
+            .map_err(|e| format!("导出 PKCS8 私钥失败: {e}"))?;
+
+        let profile_bytes = fs::read(&prof_str).map_err(|e| format!("读取描述文件失败: {e}"))?;
+        let pairing_bytes = fs::read(&pair_str).map_err(|e| format!("读取配对文件失败: {e}"))?;
+        let pairing_file = PairingFile::from_bytes(&pairing_bytes)
+            .map_err(|e| format!("仅支持经典配对文件 (.plist / .mobiledevicepairing) 免 VPN 直连安装: {e}"))?;
+
+        let signed_dir = isideload::sideload::sign::sign_with_raw_cert(
+            PathBuf::from(&ipa_str),
+            &cert_der,
+            &key_pkcs8_der,
+            &profile_bytes,
+            custom_bid.as_deref(),
+        )
+        .map_err(|e| format!("P12 代码签名失败: {e}"))?;
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| format!("Tokio init failed: {e}"))?;
+
+        rt.block_on(async move {
+            let ldprobe_ips = enumerate_ldprobe_ipv4s();
+            let mut chosen_ldprobe_ip: Option<std::net::Ipv4Addr> = None;
+            let mut probe_errs = Vec::new();
+            for (iface, ip) in &ldprobe_ips {
+                match connect_ldprobe_socket(*ip, 62078).await {
+                    Ok(_) => {
+                        chosen_ldprobe_ip = Some(*ip);
+                        break;
+                    }
+                    Err(e) => probe_errs.push(format!("ldprobe({iface}:{ip}:62078): {e}")),
+                }
+            }
+
+            let ip = chosen_ldprobe_ip.ok_or_else(|| {
+                format!(
+                    "无法直连本机 lockdownd 端口 62078（{}）。请开启 Wi-Fi 或个人热点。",
+                    probe_errs.join("; ")
+                )
+            })?;
+
+            let ldprobe_provider = LdprobeProvider {
+                local_ip: ip,
+                pairing_file,
+                label: "SideKiteLite".to_string(),
+            };
+
+            use idevice::IdeviceService;
+            use idevice::heartbeat::HeartbeatClient;
+            let hb_task = match HeartbeatClient::connect(&ldprobe_provider).await {
+                Ok(mut hb) => Some(tokio::spawn(async move {
+                    let mut interval = 10u64;
+                    loop {
+                        match hb.get_marco(interval).await {
+                            Ok(next) => {
+                                interval = next + 5;
+                                if hb.send_polo().await.is_err() {
+                                    break;
+                                }
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                })),
+                Err(_) => None,
+            };
+
+            let res = isideload::sideload::install::install_app(&ldprobe_provider, &signed_dir, |_| {}).await;
+            if let Some(handle) = hb_task {
+                handle.abort();
+            }
+            res.map_err(|e| format!("免 VPN 直连安装失败: {e}"))?;
+            Ok(())
+        })
+    }));
+
+    match guarded {
+        Ok(Ok(())) => true,
+        Ok(Err(err_str)) => {
+            if !out_error.is_null() {
+                unsafe { *out_error = to_cstring_ptr(&err_str); }
+            }
+            false
+        }
+        Err(_) => {
+            if !out_error.is_null() {
+                unsafe { *out_error = to_cstring_ptr("Rust P12 签名安装发生内部异常"); }
+            }
+            false
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn sidekite_start_self_pairing(
     host_name: *const c_char,
     out_pairing_path: *const c_char,

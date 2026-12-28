@@ -292,60 +292,49 @@ final class AppStoreState: ObservableObject {
             return
         }
 
-        signingState = .unpacking
-        try? await Task.sleep(nanoseconds: 250_000_000)
-
-        signingState = .patchingPlist
-        let effectiveBundleID = options.customBundleID.isEmpty ? app.bundleID : options.customBundleID
-        let effectiveName = options.customDisplayName.isEmpty ? app.displayName : options.customDisplayName
-        let effectiveVersion = options.customVersion.isEmpty ? app.version : options.customVersion
-        try? await Task.sleep(nanoseconds: 250_000_000)
-
-        signingState = .signing
-        // 生产构建时在此处调用 ZsignSwift C++ 桥接层执行 Mach-O CMS 签名并替换 embedded.mobileprovision
-        try? await Task.sleep(nanoseconds: 350_000_000)
-
-        signingState = .repacking
-        let signedName = "signed_\(app.ipaFileName)"
-        let signedURL = ipaFolder.appendingPathComponent(signedName)
-        if fileManager.fileExists(atPath: signedURL.path) {
-            try? fileManager.removeItem(at: signedURL)
-        }
-        do {
-            try fileManager.copyItem(at: sourceIPA, to: signedURL)
-        } catch {
-            signingState = .failed(error.localizedDescription)
+        let certFolder = documentsDir.appendingPathComponent("Certs", isDirectory: true)
+        let p12URL = certFolder.appendingPathComponent(certificate.p12FileName)
+        let profileURL = certFolder.appendingPathComponent(profile.fileName)
+        guard fileManager.fileExists(atPath: p12URL.path),
+              fileManager.fileExists(atPath: profileURL.path) else {
+            signingState = .failed("所选 .p12 或 .mobileprovision 文件不存在，请重新导入")
             return
         }
 
-        if let idx = apps.firstIndex(where: { $0.id == app.id }) {
-            apps[idx].bundleID = effectiveBundleID
-            apps[idx].displayName = effectiveName
-            apps[idx].version = effectiveVersion
-            apps[idx].signedIPAFileName = signedName
-            apps[idx].lastSignedAt = Date()
-            apps[idx].expiresAt = Calendar.current.date(byAdding: .day, value: 7, to: Date())
-            apps[idx].certificateID = certificate.id
-            apps[idx].profileID = profile.id
-            RenewalScheduler.shared.scheduleExpirationAlert(for: apps[idx])
+        let directPairingURL = documentsDir.appendingPathComponent("direct_pairing.mobiledevicepairing")
+        guard fileManager.fileExists(atPath: directPairingURL.path) else {
+            signingState = .failed("请先在「工具」页导入免 VPN 直连配对文件")
+            return
         }
-        saveState()
 
-        if options.autoInstallAfterSign {
-            signingState = .installing
-            do {
-                try otaInstaller.startAndInstall(
-                    ipaURL: signedURL,
-                    bundleID: effectiveBundleID,
-                    version: effectiveVersion,
-                    title: effectiveName
-                )
-                signingState = .completed("已启动本地 OTA 安装")
-            } catch {
-                signingState = .failed("OTA 服务启动失败：\(error.localizedDescription)")
+        let effectiveBundleID = options.customBundleID.isEmpty ? app.bundleID : options.customBundleID
+        let effectiveName = options.customDisplayName.isEmpty ? app.displayName : options.customDisplayName
+        let effectiveVersion = options.customVersion.isEmpty ? app.version : options.customVersion
+
+        signingState = .signing
+        do {
+            try await AppleIDAuthService.shared.installIPAWithP12(
+                ipaPath: sourceIPA.path,
+                p12Path: p12URL.path,
+                p12Password: certificate.password,
+                profilePath: profileURL.path,
+                pairingPath: directPairingURL.path,
+                customBundleID: options.customBundleID
+            )
+            if let idx = apps.firstIndex(where: { $0.id == app.id }) {
+                apps[idx].bundleID = effectiveBundleID
+                apps[idx].displayName = effectiveName
+                apps[idx].version = effectiveVersion
+                apps[idx].lastSignedAt = Date()
+                apps[idx].expiresAt = Calendar.current.date(byAdding: .day, value: 7, to: Date())
+                apps[idx].certificateID = certificate.id
+                apps[idx].profileID = profile.id
+                RenewalScheduler.shared.scheduleExpirationAlert(for: apps[idx])
             }
-        } else {
-            signingState = .completed("签名已保存至本地目录")
+            saveState()
+            signingState = .completed("已通过 P12 证书真签名并免 VPN 安装到设备")
+        } catch {
+            signingState = .failed(error.localizedDescription)
         }
     }
 
