@@ -380,7 +380,10 @@ final class AppStoreState: ObservableObject {
     }
 
     @discardableResult
-    func renewAllApps(onTwoFactorRequested: @escaping () -> Void) async -> (success: Bool, count: Int, message: String) {
+    func renewAllApps(
+        onProgress: ((Int, Int) -> Void)? = nil,
+        onTwoFactorRequested: @escaping () -> Void
+    ) async -> (success: Bool, count: Int, message: String) {
         guard !isBatchRenewing else {
             return (false, 0, "正在续签中，请稍候")
         }
@@ -409,6 +412,7 @@ final class AppStoreState: ObservableObject {
         }
 
         batchRenewalStatus = "正在登录并准备续签 \(bundleIDs.count) 个应用..."
+        onProgress?(0, bundleIDs.count)
         RenewalScheduler.shared.startRenewalLiveActivity(totalCount: bundleIDs.count)
         do {
             let renewedCount = try await AppleIDAuthService.shared.batchRenewProfiles(
@@ -425,6 +429,7 @@ final class AppStoreState: ObservableObject {
                     }
                     let msg = "正在续签第 \(current)/\(total) 个：\(displayName)"
                     self.batchRenewalStatus = msg
+                    onProgress?(max(current - 1, 0), total)
                     RenewalScheduler.shared.updateRenewalLiveActivity(
                         completedCount: max(current - 1, 0),
                         totalCount: total,
@@ -442,6 +447,7 @@ final class AppStoreState: ObservableObject {
             }
             saveState()
             let doneSummary = "全部完成（共 \(renewedCount) 个）"
+            onProgress?(bundleIDs.count, bundleIDs.count)
             signingState = .completed(doneSummary)
             batchRenewalStatus = "全部续签完成：共 \(renewedCount) 个应用（含自身，无需退出）"
             RenewalScheduler.shared.finishRenewalLiveActivity(
