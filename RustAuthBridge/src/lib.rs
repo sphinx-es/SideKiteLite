@@ -64,72 +64,6 @@ impl IdeviceProvider for LdprobeProvider {
     }
 }
 
-async fn diagnose_afc(provider: &LdprobeProvider) -> String {
-    use idevice::IdeviceService;
-    use idevice::afc::AfcClient;
-    use idevice::lockdown::LockdownClient;
-    use tokio::time::{Duration, timeout};
-
-    let mut lines = Vec::new();
-    lines.push(format!("local_ip={}", provider.local_ip));
-
-    let probe_fut = async {
-        match LockdownClient::connect(provider).await {
-            Ok(mut ld) => {
-                if let Ok(pf) = provider.get_pairing_file().await {
-                    lines.push(format!("lockdown.start_session={:?}", ld.start_session(&pf).await));
-                    match ld.start_service("com.apple.afc").await {
-                        Ok((port, ssl)) => {
-                            lines.push(format!("start_service(afc)=Ok(({port}, {ssl}))"));
-                            if let Ok(tokio_tcp) = connect_ldprobe_socket(provider.local_ip, port).await {
-                                if let Ok(std_tcp) = tokio_tcp.into_std() {
-                                    let _ = std_tcp.set_nonblocking(false);
-                                    if let Ok(dup_tcp) = std_tcp.try_clone() {
-                                        let res = tokio::task::spawn_blocking(move || -> Result<String, String> {
-                                            use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode};
-                                            let mut builder = SslConnector::builder(SslMethod::tls()).map_err(|e| format!("{e}"))?;
-                                            builder.set_certificate(&pf.host_certificate).map_err(|e| format!("{e}"))?;
-                                            builder.set_private_key(&pf.host_private_key).map_err(|e| format!("{e}"))?;
-                                            builder.set_verify(SslVerifyMode::empty());
-                                            let ssl = builder.build().configure().map_err(|e| format!("{e}"))?.into_ssl("Device").map_err(|e| format!("{e}"))?;
-                                            let stream = ssl.connect(std_tcp).map_err(|e| format!("ssl_connect: {e}"))?;
-                                            std::mem::forget(stream);
-                                            Ok("handshake_ok".to_string())
-                                        }).await;
-                                        lines.push(format!("blocking_ssl={:?}", res));
-                                        let _ = dup_tcp.set_nonblocking(true);
-                                        if let Ok(plain_tokio) = tokio::net::TcpStream::from_std(dup_tcp) {
-                                            let mut plain_afc = AfcClient::new(Idevice::new(Box::new(plain_tokio), "unwrap-afc".to_string()));
-                                            lines.push(format!("unwrap_plain_afc={:?}", plain_afc.get_device_info().await));
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Err(e) => lines.push(format!("start_service(afc) err={e:?}")),
-                    }
-                    let _ = ld.shutdown().await;
-                }
-            }
-            Err(e) => lines.push(format!("lockdown.connect err={e:?}")),
-        }
-
-        match AfcClient::connect(provider).await {
-            Ok(mut afc) => {
-                lines.push("openssl_afc.connect=OK".to_string());
-                lines.push(format!("openssl_afc.get_device_info={:?}", afc.get_device_info().await));
-            }
-            Err(e) => lines.push(format!("openssl_afc.connect err={e:?}")),
-        }
-    };
-
-    if timeout(Duration::from_secs(6), probe_fut).await.is_err() {
-        lines.push("diagnose_afc timeout (6s)".to_string());
-    }
-
-    lines.join("\n")
-}
-
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 fn enumerate_ldprobe_ipv4s() -> Vec<(String, std::net::Ipv4Addr)> {
     use std::collections::HashSet;
@@ -745,8 +679,7 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                 }
 
                 if let Err(e) = install_res {
-                    let diag = diagnose_afc(&ldprobe_provider).await;
-                    return Err(format!("免 VPN 直连安装失败: {e:?}\n\n[AFC诊断]\n{diag}"));
+                    return Err(format!("免 VPN 直连安装失败: {e}"));
                 }
                 return Ok(());
             }
