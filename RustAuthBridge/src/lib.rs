@@ -313,7 +313,7 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                 let mut rpc = RemotePairingClient::new(conn, "SideKiteLite");
                 rpc.connect(&mut rpf, async || "000000".to_string())
                     .await
-                    .map_err(|e| format!("RemotePairing 验证失败: {e}"))?;
+                    .map_err(|e| format!("RemotePairing 验证失败 ({addr}): {e:?}"))?;
 
                 let tunnel_port = rpc
                     .create_tcp_listener()
