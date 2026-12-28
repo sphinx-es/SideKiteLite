@@ -169,47 +169,6 @@ fn enumerate_ldprobe_ipv4s() -> Vec<(String, std::net::Ipv4Addr)> {
     Vec::new()
 }
 
-async fn diagnose_afc(provider: &LdprobeProvider) -> String {
-    use idevice::IdeviceService;
-    use idevice::afc::AfcClient;
-    use idevice::lockdown::LockdownClient;
-
-    let mut lines = Vec::new();
-    lines.push(format!("local_ip={}", provider.local_ip));
-
-    match LockdownClient::connect(provider).await {
-        Ok(mut ld) => {
-            let pf = match provider.get_pairing_file().await {
-                Ok(p) => p,
-                Err(e) => return format!("get_pairing_file err: {e:?}"),
-            };
-            let legacy = ld.start_session(&pf).await;
-            lines.push(format!("lockdown.start_session={:?}", legacy));
-            let svc = ld.start_service("com.apple.afc").await;
-            lines.push(format!("start_service(afc)={:?}", svc));
-            let _ = ld.shutdown().await;
-        }
-        Err(e) => {
-            lines.push(format!("lockdown.connect err={e:?}"));
-        }
-    }
-
-    match AfcClient::connect(provider).await {
-        Ok(mut afc) => {
-            lines.push("AfcClient::connect=OK".to_string());
-            let info = afc.get_device_info().await;
-            lines.push(format!("get_device_info={:?}", info));
-            let root = afc.list_dir("/").await;
-            lines.push(format!("list_dir(/)={:?}", root.map(|v| v.len())));
-        }
-        Err(e) => {
-            lines.push(format!("AfcClient::connect err={e:?}"));
-        }
-    }
-
-    lines.join("\n")
-}
-
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 async fn connect_ldprobe_socket(
     local_ip: std::net::Ipv4Addr,
