@@ -327,10 +327,22 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                     .create_tcp_listener()
                     .await
                     .map_err(|e| format!("创建远程隧道端口失败: {e}"))?;
-                let tunnel_addr = format!("{rp_host_str}:{tunnel_port}");
-                let tunnel_stream = tokio::net::TcpStream::connect(&tunnel_addr)
-                    .await
-                    .map_err(|e| format!("连接隧道端口 ({tunnel_addr}) 失败: {e}"))?;
+
+                let mut tunnel_stream_opt = None;
+                let mut tunnel_errs = Vec::new();
+                for host_ip in ["10.7.0.1", rp_host_str.as_str(), "127.0.0.1"] {
+                    if host_ip.is_empty() { continue; }
+                    let t_addr = format!("{host_ip}:{tunnel_port}");
+                    match tokio::net::TcpStream::connect(&t_addr).await {
+                        Ok(s) => {
+                            tunnel_stream_opt = Some(s);
+                            break;
+                        }
+                        Err(e) => tunnel_errs.push(format!("{t_addr}: {e}")),
+                    }
+                }
+                let tunnel_stream = tunnel_stream_opt
+                    .ok_or_else(|| format!("连接隧道端口失败 ({})", tunnel_errs.join("; ")))?;
 
                 let tunnel = connect_tls_psk_tunnel_native(tunnel_stream, rpc.encryption_key())
                     .await
