@@ -97,33 +97,6 @@ struct AppsLibraryView: View {
     @ViewBuilder
     private var localAppsContent: some View {
         List {
-            if let status = store.batchRenewalStatus {
-                Section {
-                    HStack(spacing: 10) {
-                        if store.isBatchRenewing {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
-                                .foregroundStyle(.blue)
-                        }
-                        Text(status)
-                            .font(.footnote)
-                            .foregroundStyle(.primary)
-                        Spacer()
-                        if !store.isBatchRenewing {
-                            Button {
-                                store.batchRenewalStatus = nil
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-            }
-
             Section("本应用") {
                 HStack(alignment: .center, spacing: 12) {
                     SideKiteIconBadge(systemName: "paperplane.fill", color: .blue)
@@ -136,17 +109,26 @@ struct AppsLibraryView: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                        if let selfExpiresAt = store.selfExpiresAt {
-                            TimelineView(.periodic(from: .now, by: 1.0)) { context in
-                                Text(formatRemainingTime(until: selfExpiresAt, now: context.date))
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(selfExpiresAt <= context.date ? .red : .green)
+                        HStack(spacing: 6) {
+                            if let selfExpiresAt = store.selfExpiresAt {
+                                TimelineView(.periodic(from: .now, by: 1.0)) { context in
+                                    Text(formatRemainingTime(until: selfExpiresAt, now: context.date))
+                                        .font(.caption2.monospacedDigit())
+                                        .foregroundStyle(selfExpiresAt <= context.date ? .red : .green)
+                                }
+                            } else {
+                                Text("点击右侧「续签」刷新 7 天有效期")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                                    .lineLimit(1)
                             }
-                        } else {
-                            Text("点击右侧「续签」刷新 7 天有效期")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                                .lineLimit(1)
+                            if let err = store.selfRenewalError {
+                                Text("· 续签失败：\(err)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.red)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
                         }
                     }
                     Spacer(minLength: 8)
@@ -198,11 +180,20 @@ struct AppsLibraryView: View {
                                     .lineLimit(1)
                                     .truncationMode(.middle)
 
-                                if let expiresAt = app.expiresAt {
-                                    TimelineView(.periodic(from: .now, by: 1.0)) { context in
-                                        Text(formatRemainingTime(until: expiresAt, now: context.date))
-                                            .font(.caption2.monospacedDigit())
-                                            .foregroundStyle(expiresAt <= context.date ? .red : .green)
+                                HStack(spacing: 6) {
+                                    if let expiresAt = app.expiresAt {
+                                        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+                                            Text(formatRemainingTime(until: expiresAt, now: context.date))
+                                                .font(.caption2.monospacedDigit())
+                                                .foregroundStyle(expiresAt <= context.date ? .red : .green)
+                                        }
+                                    }
+                                    if let err = store.appRenewalErrors[app.id] {
+                                        Text(app.expiresAt != nil ? "· 续签失败：\(err)" : "续签失败：\(err)")
+                                            .font(.caption2)
+                                            .foregroundStyle(.red)
+                                            .lineLimit(1)
+                                            .truncationMode(.tail)
                                     }
                                 }
                             }
@@ -223,15 +214,9 @@ struct AppsLibraryView: View {
 
                                     Button("续签") {
                                         Task {
-                                            store.batchRenewalStatus = "正在续签：\(app.displayName)..."
                                             await store.renewSingleApp(app) {
                                                 renew2FACode = ""
                                                 showRenew2FAAlert = true
-                                            }
-                                            if case .completed(let msg) = store.signingState {
-                                                store.batchRenewalStatus = "\(app.displayName)：\(msg)"
-                                            } else if case .failed(let msg) = store.signingState {
-                                                store.batchRenewalStatus = "\(app.displayName) 续签失败：\(msg)"
                                             }
                                         }
                                     }

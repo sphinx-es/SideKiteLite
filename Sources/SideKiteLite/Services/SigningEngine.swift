@@ -14,6 +14,8 @@ final class AppStoreState: ObservableObject {
     @Published var signingState: SigningTaskState = .idle
     @Published var batchRenewalStatus: String?
     @Published var isBatchRenewing = false
+    @Published var selfRenewalError: String?
+    @Published var appRenewalErrors: [UUID: String] = [:]
     @Published var directPairingFileName: String?
     @Published var pairingFileName: String?
     @Published var selfExpiresAt: Date? = {
@@ -307,9 +309,12 @@ final class AppStoreState: ObservableObject {
             return
         }
 
+        appRenewalErrors[app.id] = nil
+
         guard let account = accounts.first else {
-            signingState = .failed("请先在「签名」页登录 Apple ID 账号")
-            batchRenewalStatus = "续签失败：未登录 Apple ID"
+            let msg = "请先登录 Apple ID"
+            signingState = .failed(msg)
+            appRenewalErrors[app.id] = msg
             return
         }
 
@@ -328,11 +333,13 @@ final class AppStoreState: ObservableObject {
                     apps[idx].expiresAt = Calendar.current.date(byAdding: .day, value: 7, to: Date())
                     RenewalScheduler.shared.scheduleExpirationAlert(for: apps[idx])
                 }
+                appRenewalErrors[app.id] = nil
                 saveState()
                 signingState = .completed("已通过 misagent 极速续签 7 天")
                 return
             } catch {
                 signingState = .failed(error.localizedDescription)
+                appRenewalErrors[app.id] = error.localizedDescription
                 return
             }
         }
@@ -346,6 +353,7 @@ final class AppStoreState: ObservableObject {
     }
 
     func renewSelf(onTwoFactorRequested: @escaping () -> Void) async {
+        selfRenewalError = nil
         let directPairingURL = documentsDir.appendingPathComponent("direct_pairing.mobiledevicepairing")
         let loopbackPairingURL = documentsDir.appendingPathComponent("pairing.mobiledevicepairing")
         let pairingURL: URL
@@ -354,20 +362,21 @@ final class AppStoreState: ObservableObject {
         } else if fileManager.fileExists(atPath: loopbackPairingURL.path) {
             pairingURL = loopbackPairingURL
         } else {
+            let msg = "未导入配对文件"
             signingState = .failed("请先在「工具」页导入免 VPN 直连配对文件")
-            batchRenewalStatus = "自身续签失败：未导入配对文件"
+            selfRenewalError = msg
             return
         }
 
         guard let account = accounts.first else {
+            let msg = "未登录 Apple ID"
             signingState = .failed("请先在「签名」页登录 Apple ID 账号")
-            batchRenewalStatus = "自身续签失败：未登录 Apple ID"
+            selfRenewalError = msg
             return
         }
 
         let selfBundleID = Bundle.main.bundleIdentifier ?? "com.zhosix.sidekite.lite"
         signingState = .signing
-        batchRenewalStatus = "正在通过 misagent 免退出续签 SideKite Lite..."
         do {
             try await AppleIDAuthService.shared.renewSelfProfile(
                 account: account,
@@ -380,11 +389,11 @@ final class AppStoreState: ObservableObject {
             if let ts = newExpiry?.timeIntervalSince1970 {
                 UserDefaults.standard.set(ts, forKey: "sidekite_self_expires_at")
             }
+            selfRenewalError = nil
             signingState = .completed("SideKite Lite 自身续签完成（无需退出）")
-            batchRenewalStatus = "SideKite Lite 自身续签完成（无需退出）"
         } catch {
             signingState = .failed(error.localizedDescription)
-            batchRenewalStatus = "自身续签失败：\(error.localizedDescription)"
+            selfRenewalError = error.localizedDescription
         }
     }
 
@@ -397,18 +406,20 @@ final class AppStoreState: ObservableObject {
             return (false, 0, "正在续签中，请稍候")
         }
         guard let account = accounts.first else {
-            let msg = "续签失败：请先在「签名」页登录 Apple ID"
-            batchRenewalStatus = msg
-            return (false, 0, msg)
+            let msg = "请先登录 Apple ID"
+            selfRenewalError = msg
+            return (false, 0, "续签失败：\(msg)")
         }
         let directPairingURL = documentsDir.appendingPathComponent("direct_pairing.mobiledevicepairing")
         guard fileManager.fileExists(atPath: directPairingURL.path) else {
-            let msg = "续签失败：请先在「工具」页导入免 VPN 直连配对文件"
-            batchRenewalStatus = msg
-            return (false, 0, msg)
+            let msg = "请先导入直连配对文件"
+            selfRenewalError = msg
+            return (false, 0, "续签失败：\(msg)")
         }
 
         isBatchRenewing = true
+        selfRenewalError = nil
+        appRenewalErrors.removeAll()
         defer { isBatchRenewing = false }
 
         let signedApps = apps.filter { $0.lastSignedAt != nil && $0.certificateID == nil }
@@ -466,7 +477,10 @@ final class AppStoreState: ObservableObject {
         } catch {
             let errMsg = "批量续签失败：\(error.localizedDescription)"
             signingState = .failed(error.localizedDescription)
-            batchRenewalStatus = errMsg
+            selfRenewalError = error.localizedDescription
+            for app in targets {
+                appRenewalErrors[app.id] = error.localizedDescription
+            }
             RenewalScheduler.shared.notifyBatchRenewalResult(
                 success: false,
                 statusText: errMsg
