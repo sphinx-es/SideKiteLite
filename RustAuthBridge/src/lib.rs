@@ -65,6 +65,7 @@ impl IdeviceProvider for LdprobeProvider {
 }
 
 async fn diagnose_afc(provider: &LdprobeProvider) -> String {
+    use idevice::IdeviceService;
     use idevice::afc::AfcClient;
     use idevice::lockdown::LockdownClient;
     use tokio::time::{Duration, timeout};
