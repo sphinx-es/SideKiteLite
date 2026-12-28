@@ -2,7 +2,6 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject var store: AppStoreState
-    @AppStorage("autoRenewalEnabled") private var autoRenewalEnabled = true
     @State private var showClearConfirm = false
     @State private var copiedShortcutURL = false
 
@@ -16,18 +15,6 @@ struct SettingsView: View {
                         Spacer()
                         Text("\(store.certificates.count)")
                             .foregroundStyle(.secondary)
-                    }
-
-                    Toggle(isOn: $autoRenewalEnabled) {
-                        HStack(spacing: 12) {
-                            SideKiteIconBadge(systemName: "clock.arrow.circlepath", color: .purple)
-                            Text("后台自动续期")
-                        }
-                    }
-                    .onChange(of: autoRenewalEnabled) { _, enabled in
-                        if enabled {
-                            RenewalScheduler.shared.scheduleNextRenewal(afterHours: 12)
-                        }
                     }
 
                     Button {
