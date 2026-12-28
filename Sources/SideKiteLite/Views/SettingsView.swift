@@ -62,7 +62,7 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                 } footer: {
-                    Text("已彻底精简：移除软件源、越狱源、App Store、TestFlight 与小莺助手，并内置 LiveContainer 容器引擎。")
+                    Text("已彻底精简：移除软件源、越狱源、App Store、TestFlight、小莺助手、LocalDevVPN 与 LiveContainer 容器。")
                 }
             }
             .listStyle(.insetGrouped)

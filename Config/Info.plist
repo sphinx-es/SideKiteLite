@@ -82,11 +82,7 @@
         <string>_remotepairing-pairable-host._tcp</string>
     </array>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>用于本地回环配对、本地 HTTP/OTA 安装以及设备 JIT 调试通信。</string>
-    <key>LSApplicationQueriesSchemes</key>
-    <array>
-        <string>localdevvpn</string>
-    </array>
+    <string>用于本机设备配对、本地 HTTP/OTA 安装以及设备 JIT 调试通信。</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

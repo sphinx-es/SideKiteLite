@@ -1,21 +1,12 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-private enum AppsSegment: String {
-    case localSigned
-    case liveContainer
-}
-
 struct AppsLibraryView: View {
     @EnvironmentObject var store: AppStoreState
-    @ObservedObject var containerManager: LiveContainerManager
 
-    @State private var segment: AppsSegment = .liveContainer
     @State private var showImporter = false
     @State private var errorMessage: String?
     @State private var selectedAppForSigning: ManagedApp?
-    @State private var showContainer2FAAlert = false
-    @State private var container2FACode = ""
 
     private let ipaTypes: [UTType] = [
         UTType(filenameExtension: "ipa") ?? .data,
@@ -25,21 +16,7 @@ struct AppsLibraryView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 12) {
-                TopCapsulePicker(
-                    items: [
-                        ("LiveContainer 容器", .liveContainer),
-                        ("本地签名安装", .localSigned)
-                    ],
-                    selection: $segment
-                )
-                .padding(.horizontal, 16)
-                .padding(.top, 4)
-
-                if segment == .liveContainer {
-                    containerContent
-                } else {
-                    localAppsContent
-                }
+                localAppsContent
             }
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("应用")
@@ -60,11 +37,7 @@ struct AppsLibraryView: View {
                 DocumentPickerSheet(allowedTypes: [.data, .archive]) { urls in
                     guard let url = urls.first else { return }
                     do {
-                        if segment == .liveContainer {
-                            try containerManager.installIPAIntoContainer(from: url)
-                        } else {
-                            try store.importIPA(from: url)
-                        }
+                        try store.importIPA(from: url)
                     } catch {
                         errorMessage = error.localizedDescription
                     }
@@ -81,83 +54,6 @@ struct AppsLibraryView: View {
             } message: {
                 Text(errorMessage ?? "")
             }
-            .alert("输入 Apple ID 双重认证码", isPresented: $showContainer2FAAlert) {
-                TextField("6 位验证码", text: $container2FACode)
-                    .keyboardType(.numberPad)
-                Button("取消", role: .cancel) {
-                    AppleIDAuthService.shared.cancelTwoFactor()
-                }
-                Button("提交") {
-                    AppleIDAuthService.shared.submitTwoFactorCode(container2FACode)
-                }
-            } message: {
-                Text("请输入刚才弹窗显示的 6 位验证码以完成容器补签")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var containerContent: some View {
-        if containerManager.containers.isEmpty {
-            Spacer()
-            VStack(spacing: 12) {
-                Image(systemName: "shippingbox")
-                    .font(.system(size: 46, weight: .light))
-                    .foregroundStyle(.secondary)
-                Text("暂无容器应用")
-                    .font(.title3.weight(.medium))
-                    .foregroundStyle(.secondary)
-                Text("点击右上角 + 导入 .ipa，免名额直接运行")
-                    .font(.footnote)
-                    .foregroundStyle(.tertiary)
-            }
-            Spacer()
-        } else {
-            List {
-                Section {
-                    ForEach(containerManager.containers) { app in
-                        HStack(spacing: 12) {
-                            SideKiteIconBadge(systemName: "shippingbox.fill", color: .blue)
-
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(app.displayName)
-                                    .font(.body.weight(.semibold))
-                                Text("\(app.bundleID) · v\(app.version)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-
-                            Spacer()
-
-                            Button("启动") {
-                                let udidPath = store.documentsDir.appendingPathComponent("pairing.udid")
-                                let udid = try? String(contentsOf: udidPath, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
-                                containerManager.launchContainer(app, account: store.accounts.first, pairingUDID: udid) {
-                                    container2FACode = ""
-                                    showContainer2FAAlert = true
-                                }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .buttonBorderShape(.capsule)
-                            .controlSize(.small)
-                        }
-                        .padding(.vertical, 4)
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button("删除", role: .destructive) {
-                                containerManager.deleteContainer(app)
-                            }
-                            Button("清数据") {
-                                containerManager.resetContainerData(app)
-                            }
-                            .tint(.orange)
-                        }
-                    }
-                } footer: {
-                    Text(containerManager.statusMessage)
-                }
-            }
-            .listStyle(.insetGrouped)
         }
     }
 

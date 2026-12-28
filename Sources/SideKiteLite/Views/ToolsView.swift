@@ -96,36 +96,7 @@ struct ToolsView: View {
                 } header: {
                     Text("设备配对（免电脑 / 文件导入）")
                 } footer: {
-                    Text("已导入经典配对文件（.mobiledevicepairing / .plist）时，连接 Wi-Fi 或开启个人热点即可免 VPN 直连安装/续签；若使用 iOS 27+ 本机自我配对文件，仍需开启 LocalDevVPN。iOS 27+ 本机配对请点击「开始配对」，前往「设置 → 隐私与安全性 → 开发者模式」选择 SideKiteLite 并输入验证码。")
-                }
-
-                Section("本地回环（可选回退 / 自我配对专用）") {
-                    HStack(spacing: 12) {
-                        SideKiteIconBadge(systemName: "link.circle.fill", color: .teal)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("LocalDevVPN")
-                                .font(.body.weight(.medium))
-                            Text("经典配对文件在 Wi-Fi 或热点下免 VPN 直连；仅自我配对或无 Wi-Fi/热点时需开启")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button("打开") {
-                            if let url = URL(string: "localdevvpn://") {
-                                openURL(url)
-                            }
-                        }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.small)
-                    }
-
-                    Toggle(isOn: $store.isVPNConnected) {
-                        HStack(spacing: 12) {
-                            SideKiteIconBadge(systemName: "checkmark.shield.fill", color: .green)
-                            Text("已开启 LocalDevVPN")
-                        }
-                    }
+                    Text("已导入经典配对文件（.mobiledevicepairing / .plist）时，连接 Wi-Fi 或开启个人热点即可免 VPN 直连安装/续签。iOS 27+ 本机自我配对请点击「开始配对」，前往「设置 → 隐私与安全性 → 开发者模式」选择 SideKiteLite 并输入验证码。")
                 }
 
                 Section("JIT 调试") {
@@ -137,8 +108,7 @@ struct ToolsView: View {
                         Button("激活") {
                             Task {
                                 await store.jitManager.enableJIT(
-                                    for: selectedJITBundleID,
-                                    vpnActive: store.isVPNConnected
+                                    for: selectedJITBundleID
                                 )
                             }
                         }

@@ -38,12 +38,8 @@ final class JITManager: ObservableObject {
         isSearching = false
     }
 
-    func enableJIT(for bundleID: String, vpnActive: Bool) async {
-        guard vpnActive else {
-            lastJITMessage = "请先在工具页开启本地回环 VPN（LocalLoopbackVPN）"
-            return
-        }
-        lastJITMessage = "正在通过本地调试隧道为 \(bundleID) 请求 JIT..."
+    func enableJIT(for bundleID: String) async {
+        lastJITMessage = "正在通过本机调试通道为 \(bundleID) 请求 JIT..."
         try? await Task.sleep(nanoseconds: 600_000_000)
         lastJITMessage = "已发送调试附加信号至 \(bundleID)（需确保已导入配对文件）"
     }

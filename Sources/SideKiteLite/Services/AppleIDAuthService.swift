@@ -192,7 +192,7 @@ final class AppleIDAuthService {
         }
     }
 
-    /// 使用 iloader (isideload) + 配对文件通过 LocalDevVPN / RemotePairing 真签名并安装 IPA
+    /// 使用 iloader (isideload) + 配对文件通过免 VPN 直连 / RemotePairing 真签名并安装 IPA
     func installIPA(
         ipaPath: String,
         pairingPath: String,
@@ -247,66 +247,6 @@ final class AppleIDAuthService {
                     continuation.resume()
                 } else {
                     let errStr = errPtr.map { String(cString: $0) } ?? "安装失败"
-                    if let errPtr { sidekite_free_cstr(errPtr) }
-                    continuation.resume(throwing: AppleAuthError.rustLoginFailed(errStr))
-                }
-            }
-        }
-    }
-
-    /// 为 LiveContainer 容器内已转换的 .app 执行 Apple ID 代码补签
-    func signContainerBundle(
-        appBundlePath: String,
-        udid: String?,
-        account: AppleSigningAccount,
-        onTwoFactorRequested: @escaping () -> Void
-    ) async throws -> String {
-        let password = loadPasswordFromKeychain(account: account.appleID) ?? ""
-        guard !password.isEmpty else {
-            throw AppleAuthError.rustLoginFailed("未在 Keychain 找到 \(account.appleID) 的密码")
-        }
-
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let storageDir = docs.appendingPathComponent("iloader_auth_storage", isDirectory: true).path
-        let context = TwoFactorBridgeContext(onRequestCode: onTwoFactorRequested)
-        self.active2FAContext = context
-        let udidVal = udid ?? ""
-
-        return try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let ctxPtr = Unmanaged.passUnretained(context).toOpaque()
-                var errPtr: UnsafeMutablePointer<CChar>?
-
-                let outPtr = account.appleID.withCString { emailC in
-                    password.withCString { passC in
-                        account.anisetteServerURL.withCString { aniC in
-                            storageDir.withCString { dirC in
-                                appBundlePath.withCString { appC in
-                                    udidVal.withCString { udidC in
-                                        sidekite_iloader_sign_container_app(
-                                            emailC,
-                                            passC,
-                                            aniC,
-                                            dirC,
-                                            appC,
-                                            udidC,
-                                            rustTwoFactorCallback,
-                                            ctxPtr,
-                                            &errPtr
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if let outPtr {
-                    let str = String(cString: outPtr)
-                    sidekite_free_cstr(outPtr)
-                    continuation.resume(returning: str)
-                } else {
-                    let errStr = errPtr.map { String(cString: $0) } ?? "容器补签失败"
                     if let errPtr { sidekite_free_cstr(errPtr) }
                     continuation.resume(throwing: AppleAuthError.rustLoginFailed(errStr))
                 }

@@ -42,7 +42,7 @@ struct MainTabView: View {
             Group {
                 switch selectedTab {
                 case .apps:
-                    AppsLibraryView(containerManager: store.containerManager)
+                    AppsLibraryView()
                 case .signing:
                     SigningView()
                 case .tools:

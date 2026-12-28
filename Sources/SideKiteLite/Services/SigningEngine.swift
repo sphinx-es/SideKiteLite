@@ -9,12 +9,10 @@ final class AppStoreState: ObservableObject {
     @Published var profiles: [ProvisioningProfile] = []
     @Published var accounts: [AppleSigningAccount] = []
     @Published var signingState: SigningTaskState = .idle
-    @Published var isVPNConnected: Bool = false
     @Published var pairingFileName: String?
 
     let otaInstaller = LocalOTAInstaller()
     let jitManager = JITManager()
-    let containerManager = LiveContainerManager()
 
     private let fileManager = FileManager.default
 
