@@ -1110,6 +1110,198 @@ pub extern "C" fn sidekite_p12_sign_and_install_ipa(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn sidekite_renew_self_profile(
+    email: *const c_char,
+    password: *const c_char,
+    anisette_url: *const c_char,
+    storage_dir: *const c_char,
+    pairing_path: *const c_char,
+    bundle_id: *const c_char,
+    two_factor_cb: TwoFactorFn,
+    two_factor_ctx: *mut c_void,
+    out_error: *mut *mut c_char,
+) -> bool {
+    let email_str = unsafe { CStr::from_ptr(email) }.to_string_lossy().into_owned();
+    let password_str = unsafe { CStr::from_ptr(password) }.to_string_lossy().into_owned();
+    let ani_str = if anisette_url.is_null() {
+        DEFAULT_ANISETTE_V3_URL.to_string()
+    } else {
+        let s = unsafe { CStr::from_ptr(anisette_url) }.to_string_lossy().into_owned();
+        if s.trim().is_empty() { DEFAULT_ANISETTE_V3_URL.to_string() } else { s }
+    };
+    let dir_str = unsafe { CStr::from_ptr(storage_dir) }.to_string_lossy().into_owned();
+    let pair_str = unsafe { CStr::from_ptr(pairing_path) }.to_string_lossy().into_owned();
+    let bundle_str = unsafe { CStr::from_ptr(bundle_id) }.to_string_lossy().trim().to_string();
+    let ctx_addr = two_factor_ctx as usize;
+
+    let guarded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<(), String> {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = isideload::init();
+
+        let pairing_bytes = fs::read(&pair_str).map_err(|e| format!("读取配对文件失败: {e}"))?;
+        let pairing_file = PairingFile::from_bytes(&pairing_bytes)
+            .map_err(|e| format!("仅支持经典配对文件 (.plist / .mobiledevicepairing): {e}"))?;
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| format!("Tokio init failed: {e}"))?;
+
+        rt.block_on(async move {
+            let storage_auth = Box::new(IosFileStorage::new(PathBuf::from(&dir_str)));
+            let provider = RemoteV3AnisetteProvider::new(&ani_str, storage_auth, "000000000000".to_string())
+                .map_err(|e| format!("{e}"))?;
+
+            let mut account = AppleAccount::builder(&email_str)
+                .anisette_provider(provider)
+                .login(&password_str, move |_params: TwoFactorCallbackParams| async move {
+                    let code_ptr = two_factor_cb(ctx_addr as *mut c_void);
+                    if code_ptr.is_null() {
+                        return Ok(TwoFactorCallbackResponse::Abort);
+                    }
+                    let code = unsafe { CStr::from_ptr(code_ptr) }.to_string_lossy().trim().to_string();
+                    if code.is_empty() {
+                        Ok(TwoFactorCallbackResponse::Abort)
+                    } else {
+                        Ok(TwoFactorCallbackResponse::SubmitCode(code))
+                    }
+                })
+                .await
+                .map_err(|e| format!("Apple ID 登录失败: {e}"))?;
+
+            let mut dev_session = DeveloperSession::from_account(&mut account)
+                .await
+                .map_err(|e| format!("创建开发者会话失败: {e}"))?;
+
+            let teams = dev_session
+                .list_teams()
+                .await
+                .map_err(|e| format!("获取团队失败: {e}"))?;
+            let team = teams
+                .into_iter()
+                .next()
+                .ok_or_else(|| "未找到可用开发团队".to_string())?;
+
+            let team_suffix = format!(".{}", team.team_id);
+            let target_id_str = if bundle_str.ends_with(&team_suffix) {
+                bundle_str.clone()
+            } else {
+                format!("{bundle_str}{team_suffix}")
+            };
+
+            let app_ids_resp = dev_session
+                .list_app_ids(&team, None)
+                .await
+                .map_err(|e| format!("查询 App ID 失败: {e}"))?;
+            let target_app_id = if let Some(found) = app_ids_resp.app_ids.into_iter().find(|a| a.identifier == target_id_str) {
+                found
+            } else {
+                dev_session
+                    .add_app_id(&team, "SideKiteLite", &target_id_str, None)
+                    .await
+                    .map_err(|e| format!("注册自身 App ID ({target_id_str}) 失败: {e}"))?
+            };
+
+            let profile = dev_session
+                .download_team_provisioning_profile(&team, &target_app_id, None)
+                .await
+                .map_err(|e| format!("下载最新描述文件失败: {e}"))?;
+
+            let ldprobe_ips = enumerate_ldprobe_ipv4s();
+            let mut chosen_ldprobe_ip: Option<std::net::Ipv4Addr> = None;
+            let mut probe_errs = Vec::new();
+            for (iface, ip) in &ldprobe_ips {
+                match connect_ldprobe_socket(*ip, 62078).await {
+                    Ok(_) => {
+                        chosen_ldprobe_ip = Some(*ip);
+                        break;
+                    }
+                    Err(e) => probe_errs.push(format!("ldprobe({iface}:{ip}:62078): {e}")),
+                }
+            }
+
+            let ip = chosen_ldprobe_ip.ok_or_else(|| {
+                format!(
+                    "无法直连本机 lockdownd 端口 62078（{}）。请开启 Wi-Fi 或个人热点。",
+                    probe_errs.join("; ")
+                )
+            })?;
+
+            let ldprobe_provider = LdprobeProvider {
+                local_ip: ip,
+                pairing_file,
+                label: "SideKiteLite".to_string(),
+            };
+
+            let initial_hb = HeartbeatClient::connect(&ldprobe_provider).await.ok();
+            let hb_task = {
+                let hb_ip = ip;
+                let hb_pf = ldprobe_provider.pairing_file.clone();
+                Some(tokio::spawn(async move {
+                    let hb_provider = LdprobeProvider {
+                        local_ip: hb_ip,
+                        pairing_file: hb_pf,
+                        label: "SideKiteLite-HB".to_string(),
+                    };
+                    let mut current_hb = initial_hb;
+                    loop {
+                        if current_hb.is_none() {
+                            current_hb = HeartbeatClient::connect(&hb_provider).await.ok();
+                        }
+                        if let Some(ref mut hb) = current_hb {
+                            let mut interval = 30u64;
+                            loop {
+                                match hb.get_marco(interval).await {
+                                    Ok(next) => {
+                                        interval = next.saturating_add(15).max(30);
+                                        if hb.send_polo().await.is_err() {
+                                            break;
+                                        }
+                                    }
+                                    Err(_) => break,
+                                }
+                            }
+                            current_hb = None;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    }
+                }))
+            };
+
+            let mut misagent = idevice::misagent::MisagentClient::connect(&ldprobe_provider)
+                .await
+                .map_err(|e| format!("连接 misagent 失败: {e}"))?;
+            let install_res = misagent
+                .install(profile.encoded_profile.as_ref().to_vec())
+                .await;
+
+            if let Some(handle) = hb_task {
+                handle.abort();
+            }
+
+            install_res.map_err(|e| format!("安装续期描述文件失败: {e}"))?;
+            Ok(())
+        })
+    }));
+
+    match guarded {
+        Ok(Ok(())) => true,
+        Ok(Err(err_str)) => {
+            if !out_error.is_null() {
+                unsafe { *out_error = to_cstring_ptr(&err_str); }
+            }
+            false
+        }
+        Err(_) => {
+            if !out_error.is_null() {
+                unsafe { *out_error = to_cstring_ptr("Rust 自身续签发生内部异常"); }
+            }
+            false
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn sidekite_start_self_pairing(
     host_name: *const c_char,
     out_pairing_path: *const c_char,

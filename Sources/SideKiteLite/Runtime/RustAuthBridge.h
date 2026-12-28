@@ -64,6 +64,18 @@ bool sidekite_p12_sign_and_install_ipa(
     char * _Nullable * _Nullable out_error
 );
 
+bool sidekite_renew_self_profile(
+    const char * _Nonnull email,
+    const char * _Nonnull password,
+    const char * _Nullable anisette_url,
+    const char * _Nonnull storage_dir,
+    const char * _Nonnull pairing_path,
+    const char * _Nonnull bundle_id,
+    SideKiteTwoFactorFn _Nonnull two_factor_cb,
+    void * _Nullable two_factor_ctx,
+    char * _Nullable * _Nullable out_error
+);
+
 bool sidekite_start_self_pairing(
     const char * _Nullable host_name,
     const char * _Nonnull out_pairing_path,

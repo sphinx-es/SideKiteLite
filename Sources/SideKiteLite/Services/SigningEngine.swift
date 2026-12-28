@@ -334,33 +334,19 @@ final class AppStoreState: ObservableObject {
             return
         }
 
-        let tempAppURL = fileManager.temporaryDirectory.appendingPathComponent("SideKiteLite_SelfRenew.app", isDirectory: true)
-        try? fileManager.removeItem(at: tempAppURL)
-        do {
-            try fileManager.copyItem(at: Bundle.main.bundleURL, to: tempAppURL)
-            try? fileManager.removeItem(at: tempAppURL.appendingPathComponent("_CodeSignature"))
-            try? fileManager.removeItem(at: tempAppURL.appendingPathComponent("embedded.mobileprovision"))
-        } catch {
-            signingState = .failed("复制自身应用包失败：\(error.localizedDescription)")
-            return
-        }
-
+        let selfBundleID = Bundle.main.bundleIdentifier ?? "com.zhosix.sidekite.lite"
         signingState = .signing
-        batchRenewalStatus = "正在为 SideKite Lite 自身续签..."
+        batchRenewalStatus = "正在通过 misagent 免退出续签 SideKite Lite..."
         do {
-            try await AppleIDAuthService.shared.installIPA(
-                ipaPath: tempAppURL.path,
-                pairingPath: pairingURL.path,
+            try await AppleIDAuthService.shared.renewSelfProfile(
                 account: account,
-                customBundleID: "",
-                customDisplayName: "",
+                pairingPath: pairingURL.path,
+                bundleID: selfBundleID,
                 onTwoFactorRequested: onTwoFactorRequested
             )
-            try? fileManager.removeItem(at: tempAppURL)
-            signingState = .completed("SideKite Lite 自身续签完成")
-            batchRenewalStatus = "SideKite Lite 自身续签完成"
+            signingState = .completed("SideKite Lite 自身续签完成（无需退出）")
+            batchRenewalStatus = "SideKite Lite 自身续签完成（无需退出）"
         } catch {
-            try? fileManager.removeItem(at: tempAppURL)
             signingState = .failed(error.localizedDescription)
             batchRenewalStatus = "自身续签失败：\(error.localizedDescription)"
         }
