@@ -26,28 +26,26 @@ struct AppsLibraryView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    if !store.apps.isEmpty {
-                        Button {
-                            Task {
-                                await store.renewAllApps {
-                                    renew2FACode = ""
-                                    showRenew2FAAlert = true
-                                }
+                    Button {
+                        Task {
+                            await store.renewAllApps {
+                                renew2FACode = ""
+                                showRenew2FAAlert = true
                             }
-                        } label: {
-                            HStack(spacing: 4) {
-                                if store.isBatchRenewing {
-                                    ProgressView()
-                                        .controlSize(.small)
-                                } else {
-                                    Image(systemName: "arrow.clockwise")
-                                }
-                                Text(store.isBatchRenewing ? "续签中" : "全部续签")
-                            }
-                            .font(.subheadline.weight(.medium))
                         }
-                        .disabled(store.isBatchRenewing)
+                    } label: {
+                        HStack(spacing: 4) {
+                            if store.isBatchRenewing {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                            }
+                            Text(store.isBatchRenewing ? "续签中" : "全部续签")
+                        }
+                        .font(.subheadline.weight(.medium))
                     }
+                    .disabled(store.isBatchRenewing)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -98,118 +96,150 @@ struct AppsLibraryView: View {
 
     @ViewBuilder
     private var localAppsContent: some View {
-        if store.apps.isEmpty {
-            Spacer()
-            VStack(spacing: 12) {
-                Image(systemName: "square.stack.3d.up")
-                    .font(.system(size: 46, weight: .light))
-                    .foregroundStyle(.secondary)
-                Text("暂无本地应用")
-                    .font(.title3.weight(.medium))
-                    .foregroundStyle(.secondary)
-                Text("点击右上角 + 导入 .ipa 进行本地签名安装")
-                    .font(.footnote)
-                    .foregroundStyle(.tertiary)
-            }
-            Spacer()
-        } else {
-            List {
-                if let status = store.batchRenewalStatus {
-                    Section {
-                        HStack(spacing: 10) {
-                            if store.isBatchRenewing {
-                                ProgressView()
-                                    .controlSize(.small)
-                            } else {
-                                Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
-                                    .foregroundStyle(.blue)
+        List {
+            if let status = store.batchRenewalStatus {
+                Section {
+                    HStack(spacing: 10) {
+                        if store.isBatchRenewing {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
+                                .foregroundStyle(.blue)
+                        }
+                        Text(status)
+                            .font(.footnote)
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        if !store.isBatchRenewing {
+                            Button {
+                                store.batchRenewalStatus = nil
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
                             }
-                            Text(status)
-                                .font(.footnote)
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            if !store.isBatchRenewing {
-                                Button {
-                                    store.batchRenewalStatus = nil
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .foregroundStyle(.secondary)
-                                }
-                                .buttonStyle(.plain)
-                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
+            }
 
-                ForEach(store.apps) { app in
-                    HStack(spacing: 12) {
-                        SideKiteIconBadge(systemName: "app.badge.checkmark", color: .indigo)
-
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(app.displayName)
-                                .font(.body.weight(.semibold))
-                            Text("\(app.bundleID) · v\(app.version)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-
-                            if app.expiresAt != nil {
-                                Text(app.isExpired ? "已过期" : "剩余 \(app.remainingDays) 天")
-                                    .font(.caption2)
-                                    .foregroundStyle(app.isExpired ? .red : .green)
+            Section("本应用") {
+                HStack(spacing: 12) {
+                    SideKiteIconBadge(systemName: "kite.fill", color: .blue)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("SideKite Lite（自身）")
+                            .font(.body.weight(.semibold))
+                        Text(Bundle.main.bundleIdentifier ?? "com.zhosix.sidekite.lite")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Button("续签") {
+                        Task {
+                            await store.renewSelf {
+                                renew2FACode = ""
+                                showRenew2FAAlert = true
                             }
                         }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                    .disabled(store.isBatchRenewing)
+                }
+                .padding(.vertical, 4)
+            }
 
-                        Spacer()
+            if store.apps.isEmpty {
+                Section {
+                    VStack(spacing: 10) {
+                        Image(systemName: "square.stack.3d.up")
+                            .font(.system(size: 36, weight: .light))
+                            .foregroundStyle(.secondary)
+                        Text("暂无其他导入应用")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        Text("点击右上角 + 导入 .ipa 进行本地签名安装")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 28)
+                }
+            } else {
+                Section("已导入应用") {
+                    ForEach(store.apps) { app in
+                        HStack(spacing: 12) {
+                            SideKiteIconBadge(systemName: "app.badge.checkmark", color: .indigo)
 
-                        if app.lastSignedAt != nil {
-                            HStack(spacing: 6) {
-                                Button("续签") {
-                                    Task {
-                                        store.batchRenewalStatus = "正在续签：\(app.displayName)..."
-                                        await store.renewSingleApp(app) {
-                                            renew2FACode = ""
-                                            showRenew2FAAlert = true
-                                        }
-                                        if case .completed(let msg) = store.signingState {
-                                            store.batchRenewalStatus = "\(app.displayName)：\(msg)"
-                                        } else if case .failed(let msg) = store.signingState {
-                                            store.batchRenewalStatus = "\(app.displayName) 续签失败：\(msg)"
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(app.displayName)
+                                    .font(.body.weight(.semibold))
+                                Text("\(app.bundleID) · v\(app.version)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+
+                                if app.expiresAt != nil {
+                                    Text(app.isExpired ? "已过期" : "剩余 \(app.remainingDays) 天")
+                                        .font(.caption2)
+                                        .foregroundStyle(app.isExpired ? .red : .green)
+                                }
+                            }
+
+                            Spacer()
+
+                            if app.lastSignedAt != nil {
+                                HStack(spacing: 6) {
+                                    Button("续签") {
+                                        Task {
+                                            store.batchRenewalStatus = "正在续签：\(app.displayName)..."
+                                            await store.renewSingleApp(app) {
+                                                renew2FACode = ""
+                                                showRenew2FAAlert = true
+                                            }
+                                            if case .completed(let msg) = store.signingState {
+                                                store.batchRenewalStatus = "\(app.displayName)：\(msg)"
+                                            } else if case .failed(let msg) = store.signingState {
+                                                store.batchRenewalStatus = "\(app.displayName) 续签失败：\(msg)"
+                                            }
                                         }
                                     }
+                                    .buttonStyle(.borderedProminent)
+                                    .buttonBorderShape(.capsule)
+                                    .controlSize(.small)
+                                    .disabled(store.isBatchRenewing)
+
+                                    Button {
+                                        selectedAppForSigning = app
+                                    } label: {
+                                        Image(systemName: "slider.horizontal.3")
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .buttonBorderShape(.capsule)
+                                    .controlSize(.small)
+                                    .disabled(store.isBatchRenewing)
+                                }
+                            } else {
+                                Button("签名") {
+                                    selectedAppForSigning = app
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .buttonBorderShape(.capsule)
                                 .controlSize(.small)
-                                .disabled(store.isBatchRenewing)
-
-                                Button {
-                                    selectedAppForSigning = app
-                                } label: {
-                                    Image(systemName: "slider.horizontal.3")
-                                }
-                                .buttonStyle(.bordered)
-                                .buttonBorderShape(.capsule)
-                                .controlSize(.small)
-                                .disabled(store.isBatchRenewing)
                             }
-                        } else {
-                            Button("签名") {
-                                selectedAppForSigning = app
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .buttonBorderShape(.capsule)
-                            .controlSize(.small)
                         }
+                        .padding(.vertical, 4)
                     }
-                    .padding(.vertical, 4)
-                }
-                .onDelete { offsets in
-                    offsets.map { store.apps[$0] }.forEach(store.deleteApp)
+                    .onDelete { offsets in
+                        offsets.map { store.apps[$0] }.forEach(store.deleteApp)
+                    }
                 }
             }
-            .listStyle(.insetGrouped)
         }
+        .listStyle(.insetGrouped)
     }
 }
 

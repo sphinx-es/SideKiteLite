@@ -314,14 +314,62 @@ final class AppStoreState: ObservableObject {
         )
     }
 
+    func renewSelf(onTwoFactorRequested: @escaping () -> Void) async {
+        let directPairingURL = documentsDir.appendingPathComponent("direct_pairing.mobiledevicepairing")
+        let loopbackPairingURL = documentsDir.appendingPathComponent("pairing.mobiledevicepairing")
+        let pairingURL: URL
+        if fileManager.fileExists(atPath: directPairingURL.path) {
+            pairingURL = directPairingURL
+        } else if fileManager.fileExists(atPath: loopbackPairingURL.path) {
+            pairingURL = loopbackPairingURL
+        } else {
+            signingState = .failed("请先在「工具」页导入免 VPN 直连配对文件")
+            batchRenewalStatus = "自身续签失败：未导入配对文件"
+            return
+        }
+
+        guard let account = accounts.first else {
+            signingState = .failed("请先在「签名」页登录 Apple ID 账号")
+            batchRenewalStatus = "自身续签失败：未登录 Apple ID"
+            return
+        }
+
+        let tempAppURL = fileManager.temporaryDirectory.appendingPathComponent("SideKiteLite_SelfRenew.app", isDirectory: true)
+        try? fileManager.removeItem(at: tempAppURL)
+        do {
+            try fileManager.copyItem(at: Bundle.main.bundleURL, to: tempAppURL)
+            try? fileManager.removeItem(at: tempAppURL.appendingPathComponent("_CodeSignature"))
+            try? fileManager.removeItem(at: tempAppURL.appendingPathComponent("embedded.mobileprovision"))
+        } catch {
+            signingState = .failed("复制自身应用包失败：\(error.localizedDescription)")
+            return
+        }
+
+        signingState = .signing
+        batchRenewalStatus = "正在为 SideKite Lite 自身续签..."
+        do {
+            try await AppleIDAuthService.shared.installIPA(
+                ipaPath: tempAppURL.path,
+                pairingPath: pairingURL.path,
+                account: account,
+                customBundleID: "",
+                customDisplayName: "",
+                onTwoFactorRequested: onTwoFactorRequested
+            )
+            try? fileManager.removeItem(at: tempAppURL)
+            signingState = .completed("SideKite Lite 自身续签完成")
+            batchRenewalStatus = "SideKite Lite 自身续签完成"
+        } catch {
+            try? fileManager.removeItem(at: tempAppURL)
+            signingState = .failed(error.localizedDescription)
+            batchRenewalStatus = "自身续签失败：\(error.localizedDescription)"
+        }
+    }
+
     func renewAllApps(onTwoFactorRequested: @escaping () -> Void) async {
         guard !isBatchRenewing else { return }
         let signedApps = apps.filter { $0.lastSignedAt != nil }
         let targets = signedApps.isEmpty ? apps : signedApps
-        guard !targets.isEmpty else {
-            batchRenewalStatus = "暂无可续签的应用"
-            return
-        }
 
         isBatchRenewing = true
         defer { isBatchRenewing = false }
@@ -330,7 +378,7 @@ final class AppStoreState: ObservableObject {
         var failMessages: [String] = []
 
         for (index, app) in targets.enumerated() {
-            batchRenewalStatus = "正在续签 (\(index + 1)/\(targets.count))：\(app.displayName)..."
+            batchRenewalStatus = "正在续签 (\(index + 1)/\(targets.count + 1))：\(app.displayName)..."
             await renewSingleApp(app, onTwoFactorRequested: onTwoFactorRequested)
             switch signingState {
             case .completed:
@@ -342,8 +390,20 @@ final class AppStoreState: ObservableObject {
             }
         }
 
+        // 最后执行自身续签（覆盖安装自身时系统可能会重启当前 App）
+        batchRenewalStatus = "正在为 SideKite Lite 自身续签..."
+        await renewSelf(onTwoFactorRequested: onTwoFactorRequested)
+        switch signingState {
+        case .completed:
+            successCount += 1
+        case .failed(let msg):
+            failMessages.append("SideKite Lite: \(msg)")
+        default:
+            break
+        }
+
         if failMessages.isEmpty {
-            batchRenewalStatus = "全部续签完成：成功 \(successCount) 个应用"
+            batchRenewalStatus = "全部续签完成（含自身）：成功 \(successCount) 个"
         } else {
             batchRenewalStatus = "续签完成：成功 \(successCount) 个，失败 \(failMessages.count) 个（\(failMessages.first ?? "")）"
         }
