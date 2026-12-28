@@ -98,7 +98,7 @@ final class LiveContainerManager: ObservableObject {
         statusMessage = "已将 \(displayName) 装入容器并完成 MH_DYLIB 转换"
     }
 
-    func launchContainer(_ app: ContainerApp) {
+    func launchContainer(_ app: ContainerApp, account: AppleSigningAccount? = nil, pairingUDID: String? = nil) {
         let appBundleURL = appsDir.appendingPathComponent(app.appFolderRelativePath)
         let sandboxURL = dataDir.appendingPathComponent(app.id.uuidString)
         let execURL = appBundleURL.appendingPathComponent(app.executableName)
@@ -106,20 +106,43 @@ final class LiveContainerManager: ObservableObject {
         // 自动补齐旧容器缺失的 LC_ID_DYLIB
         _ = try? MachOPatcher.patchExecutableToDylib(at: execURL)
 
-        do {
-            try ContainerRuntimeBridge.launchContainer(
-                withAppBundlePath: appBundleURL.path,
-                executableRelPath: app.executableName,
-                dataSandboxPath: sandboxURL.path,
-                containerID: app.id.uuidString
-            )
-            if let idx = containers.firstIndex(where: { $0.id == app.id }) {
-                containers[idx].lastLaunchedAt = Date()
-                saveState()
+        Task {
+            var launchBundleURL = appBundleURL
+            if let account {
+                statusMessage = "正在使用 \(account.appleID) 为容器应用补签..."
+                do {
+                    let signedPath = try await AppleIDAuthService.shared.signContainerBundle(
+                        appBundlePath: appBundleURL.path,
+                        udid: pairingUDID,
+                        account: account
+                    )
+                    let signedURL = URL(fileURLWithPath: signedPath)
+                    if fm.fileExists(atPath: signedURL.path) {
+                        try? fm.removeItem(at: appBundleURL)
+                        try? fm.copyItem(at: signedURL, to: appBundleURL)
+                        launchBundleURL = appBundleURL
+                    }
+                } catch {
+                    statusMessage = "容器补签失败：\(error.localizedDescription)"
+                    return
+                }
             }
-            statusMessage = "容器 \(app.displayName) 已拉起"
-        } catch {
-            statusMessage = error.localizedDescription
+
+            do {
+                try ContainerRuntimeBridge.launchContainer(
+                    withAppBundlePath: launchBundleURL.path,
+                    executableRelPath: app.executableName,
+                    dataSandboxPath: sandboxURL.path,
+                    containerID: app.id.uuidString
+                )
+                if let idx = containers.firstIndex(where: { $0.id == app.id }) {
+                    containers[idx].lastLaunchedAt = Date()
+                    saveState()
+                }
+                statusMessage = "容器 \(app.displayName) 已拉起"
+            } catch {
+                statusMessage = error.localizedDescription
+            }
         }
     }
 

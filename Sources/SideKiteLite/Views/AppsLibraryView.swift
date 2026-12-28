@@ -125,7 +125,9 @@ struct AppsLibraryView: View {
                             Spacer()
 
                             Button("启动") {
-                                containerManager.launchContainer(app)
+                                let udidPath = store.documentsDir.appendingPathComponent("pairing.udid")
+                                let udid = try? String(contentsOf: udidPath, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+                                containerManager.launchContainer(app, account: store.accounts.first, pairingUDID: udid)
                             }
                             .buttonStyle(.borderedProminent)
                             .buttonBorderShape(.capsule)

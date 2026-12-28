@@ -37,6 +37,18 @@ bool sidekite_iloader_install_ipa(
     char * _Nullable * _Nullable out_error
 );
 
+char * _Nullable sidekite_iloader_sign_container_app(
+    const char * _Nonnull email,
+    const char * _Nonnull password,
+    const char * _Nullable anisette_url,
+    const char * _Nonnull storage_dir,
+    const char * _Nonnull app_bundle_path,
+    const char * _Nullable udid,
+    SideKiteTwoFactorFn _Nonnull two_factor_cb,
+    void * _Nullable two_factor_ctx,
+    char * _Nullable * _Nullable out_error
+);
+
 bool sidekite_start_self_pairing(
     const char * _Nullable host_name,
     const char * _Nonnull out_pairing_path,

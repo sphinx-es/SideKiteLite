@@ -432,6 +432,115 @@ pub extern "C" fn sidekite_iloader_install_ipa(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn sidekite_iloader_sign_container_app(
+    email: *const c_char,
+    password: *const c_char,
+    anisette_url: *const c_char,
+    storage_dir: *const c_char,
+    app_bundle_path: *const c_char,
+    udid: *const c_char,
+    two_factor_cb: TwoFactorFn,
+    two_factor_ctx: *mut c_void,
+    out_error: *mut *mut c_char,
+) -> *mut c_char {
+    let email_str = unsafe { CStr::from_ptr(email) }.to_string_lossy().into_owned();
+    let password_str = unsafe { CStr::from_ptr(password) }.to_string_lossy().into_owned();
+    let ani_str = if anisette_url.is_null() {
+        DEFAULT_ANISETTE_V3_URL.to_string()
+    } else {
+        let s = unsafe { CStr::from_ptr(anisette_url) }.to_string_lossy().into_owned();
+        if s.trim().is_empty() { DEFAULT_ANISETTE_V3_URL.to_string() } else { s }
+    };
+    let dir_str = unsafe { CStr::from_ptr(storage_dir) }.to_string_lossy().into_owned();
+    let app_str = unsafe { CStr::from_ptr(app_bundle_path) }.to_string_lossy().into_owned();
+    let udid_str = if udid.is_null() {
+        None
+    } else {
+        let s = unsafe { CStr::from_ptr(udid) }.to_string_lossy().trim().to_string();
+        if s.is_empty() { None } else { Some(s) }
+    };
+    let ctx_addr = two_factor_ctx as usize;
+
+    let guarded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<String, String> {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = isideload::init();
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| format!("Tokio init failed: {e}"))?;
+
+        rt.block_on(async move {
+            let storage_auth = Box::new(IosFileStorage::new(PathBuf::from(&dir_str)));
+            let provider = RemoteV3AnisetteProvider::new(&ani_str, storage_auth, "000000000000".to_string())
+                .map_err(|e| format!("{e}"))?;
+
+            let mut account = AppleAccount::builder(&email_str)
+                .anisette_provider(provider)
+                .login(&password_str, move |_params: TwoFactorCallbackParams| async move {
+                    let code_ptr = two_factor_cb(ctx_addr as *mut c_void);
+                    if code_ptr.is_null() {
+                        return Ok(TwoFactorCallbackResponse::Abort);
+                    }
+                    let code = unsafe { CStr::from_ptr(code_ptr) }.to_string_lossy().trim().to_string();
+                    if code.is_empty() {
+                        Ok(TwoFactorCallbackResponse::Abort)
+                    } else {
+                        Ok(TwoFactorCallbackResponse::SubmitCode(code))
+                    }
+                })
+                .await
+                .map_err(|e| format!("{e}"))?;
+
+            let dev_session = DeveloperSession::from_account(&mut account)
+                .await
+                .map_err(|e| format!("创建开发者会话失败: {e}"))?;
+
+            let storage_side = Box::new(IosFileStorage::new(PathBuf::from(&dir_str)));
+            let mut sideloader = Sideloader::new(
+                dev_session,
+                account.email.clone(),
+                TeamSelection::First,
+                MaxCertsBehavior::<fn(_) -> std::future::Ready<_>>::Revoke,
+                "SideKiteLite".to_string(),
+                storage_side,
+                ExtensionsBehaviorSelection::<fn(&[_]) -> std::future::Ready<_>>::Fixed(ExtensionsBehavior::ReuseMain),
+                false,
+            );
+
+            let (signed_path, _) = sideloader
+                .sign_app(
+                    PathBuf::from(&app_str),
+                    None,
+                    None::<fn(f32) -> std::future::Ready<_>>,
+                    None,
+                    udid_str.as_deref(),
+                )
+                .await
+                .map_err(|e| format!("容器补签失败: {e}"))?;
+
+            Ok(signed_path.to_string_lossy().into_owned())
+        })
+    }));
+
+    match guarded {
+        Ok(Ok(path_str)) => to_cstring_ptr(&path_str),
+        Ok(Err(err_str)) => {
+            if !out_error.is_null() {
+                unsafe { *out_error = to_cstring_ptr(&err_str); }
+            }
+            std::ptr::null_mut()
+        }
+        Err(_) => {
+            if !out_error.is_null() {
+                unsafe { *out_error = to_cstring_ptr("Rust 容器补签发生内部异常"); }
+            }
+            std::ptr::null_mut()
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn sidekite_start_self_pairing(
     host_name: *const c_char,
     out_pairing_path: *const c_char,
