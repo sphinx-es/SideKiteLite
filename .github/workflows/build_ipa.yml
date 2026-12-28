@@ -41,6 +41,7 @@ jobs:
 
       - name: 打包为未签名 IPA
         run: |
+          /usr/libexec/PlistBuddy -c "Print :NSExtension:NSExtensionPointIdentifier" build/Release-iphoneos/SideKiteLite.app/PlugIns/SideKiteLiveActivity.appex/Info.plist
           mkdir -p build/Payload
           cp -R build/Release-iphoneos/SideKiteLite.app build/Payload/
           cd build

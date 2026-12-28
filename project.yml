@@ -70,17 +70,15 @@ targets:
     type: app-extension
     platform: iOS
     sources:
-      - path: Extensions/LiveActivityWidget
+      - path: Extensions/LiveActivityWidget/SideKiteLiveActivityBundle.swift
       - path: Sources/Shared
-    info:
-      path: Extensions/LiveActivityWidget/Info.plist
     entitlements:
       path: Extensions/LiveActivityWidget/LiveActivityWidget.entitlements
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.zhosix.sidekite.lite.widget
         GENERATE_INFOPLIST_FILE: NO
-        INFOPLIST_FILE: Extensions/LiveActivityWidget/Info.plist
+        INFOPLIST_FILE: Config/LiveActivityInfo.plist
         SWIFT_VERSION: "5.9"
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         TARGETED_DEVICE_FAMILY: "1,2"
