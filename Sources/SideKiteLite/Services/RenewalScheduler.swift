@@ -1,4 +1,3 @@
-import ActivityKit
 import Foundation
 import BackgroundTasks
 import UserNotifications
@@ -56,127 +55,20 @@ final class RenewalScheduler {
         UNUserNotificationCenter.current().add(req)
     }
 
-    private let batchProgressNotificationID = "sidekite_batch_renew_progress"
-    private var currentRenewalActivity: Activity<RenewalActivityAttributes>?
-    private var lastUpdateTask: Task<Void, Never>?
-    private var useFallbackNotification = false
-    private var highestPercentage = 0
+    private let batchResultNotificationID = "sidekite_batch_renew_result"
 
-    private func sendFallbackProgressNotification(title: String, body: String) {
+    /// 批量续签结束后直接发送 1 条结果通知（不发过程通知，不放声音）
+    func notifyBatchRenewalResult(success: Bool, statusText: String) {
+        let center = UNUserNotificationCenter.current()
+        center.removeDeliveredNotifications(withIdentifiers: [batchResultNotificationID])
+
         let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
+        content.title = success ? "SideKite Lite 全部续签完成" : "SideKite Lite 续签失败"
+        content.body = statusText
         content.sound = nil
         content.interruptionLevel = .active
-        let req = UNNotificationRequest(identifier: batchProgressNotificationID, content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(req)
-    }
 
-    @discardableResult
-    func startRenewalLiveActivity(totalCount: Int) -> Bool {
-        useFallbackNotification = false
-        highestPercentage = 0
-        for existing in Activity<RenewalActivityAttributes>.activities {
-            Task {
-                await existing.end(nil, dismissalPolicy: .immediate)
-            }
-        }
-        currentRenewalActivity = nil
-
-        if ActivityAuthorizationInfo().areActivitiesEnabled {
-            let attributes = RenewalActivityAttributes(title: "ID 签续签")
-            let state = RenewalActivityAttributes.ContentState(
-                statusText: "准备中 · 已完成 0/\(totalCount)",
-                completedCount: 0,
-                totalCount: totalCount,
-                percentage: 0,
-                isFinished: false,
-                isSuccess: true
-            )
-            do {
-                let content = ActivityContent(state: state, staleDate: nil)
-                currentRenewalActivity = try Activity.request(
-                    attributes: attributes,
-                    content: content,
-                    pushType: nil
-                )
-                return true
-            } catch {
-                // Live Activity 后台创建受限时自动启用同 ID 通知进度播报
-                useFallbackNotification = true
-            }
-        } else {
-            useFallbackNotification = true
-        }
-
-        if useFallbackNotification {
-            sendFallbackProgressNotification(
-                title: "ID 签续签 (0%)",
-                body: "正在准备续签（共 \(totalCount) 个应用）..."
-            )
-        }
-        return false
-    }
-
-    func updateRenewalLiveActivity(currentIndex: Int, totalCount: Int, currentName: String) {
-        let safeTotal = max(totalCount, 1)
-        let completed = max(currentIndex - 1, 0)
-        let rawPct = min(max(Int(((Double(currentIndex) - 0.5) / Double(safeTotal)) * 100.0), 10), 95)
-        let pct = max(highestPercentage, rawPct)
-        highestPercentage = pct
-
-        if let activity = currentRenewalActivity {
-            let state = RenewalActivityAttributes.ContentState(
-                statusText: "正在续签第 \(currentIndex)/\(totalCount) 个：\(currentName)",
-                completedCount: completed,
-                totalCount: totalCount,
-                percentage: pct,
-                isFinished: false,
-                isSuccess: true
-            )
-            let prevTask = lastUpdateTask
-            lastUpdateTask = Task {
-                await prevTask?.value
-                await activity.update(ActivityContent(state: state, staleDate: nil))
-            }
-        } else if useFallbackNotification {
-            sendFallbackProgressNotification(
-                title: "ID 签续签 (\(pct)%)",
-                body: "正在续签第 \(currentIndex)/\(totalCount) 个：\(currentName)"
-            )
-        }
-    }
-
-    func finishRenewalLiveActivity(totalCount: Int, success: Bool, statusText: String) async {
-        await lastUpdateTask?.value
-        lastUpdateTask = nil
-
-        if let activity = currentRenewalActivity {
-            let state = RenewalActivityAttributes.ContentState(
-                statusText: statusText,
-                completedCount: success ? totalCount : 0,
-                totalCount: totalCount,
-                percentage: success ? 100 : 0,
-                isFinished: true,
-                isSuccess: success
-            )
-            currentRenewalActivity = nil
-            let finalContent = ActivityContent(state: state, staleDate: nil)
-            let alertConfig = AlertConfiguration(
-                title: LocalizedStringResource(stringLiteral: success ? "ID 签续签全部完成" : "ID 签续签失败"),
-                body: LocalizedStringResource(stringLiteral: statusText),
-                sound: .default
-            )
-            await activity.update(finalContent, alertConfiguration: alertConfig)
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
-            await activity.end(finalContent, dismissalPolicy: .immediate)
-        } else if useFallbackNotification {
-            sendFallbackProgressNotification(
-                title: success ? "ID 签续签 (100% 全部完成)" : "ID 签续签失败",
-                body: statusText
-            )
-        }
-
-        useFallbackNotification = false
+        let req = UNNotificationRequest(identifier: batchResultNotificationID, content: content, trigger: nil)
+        center.add(req)
     }
 }

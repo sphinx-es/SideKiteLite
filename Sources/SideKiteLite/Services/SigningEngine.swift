@@ -413,7 +413,6 @@ final class AppStoreState: ObservableObject {
 
         batchRenewalStatus = "正在登录并准备续签 \(bundleIDs.count) 个应用..."
         onProgress?(0, bundleIDs.count)
-        RenewalScheduler.shared.startRenewalLiveActivity(totalCount: bundleIDs.count)
         do {
             let renewedCount = try await AppleIDAuthService.shared.batchRenewProfiles(
                 account: account,
@@ -430,11 +429,6 @@ final class AppStoreState: ObservableObject {
                     let msg = "正在续签第 \(current)/\(total) 个：\(displayName)"
                     self.batchRenewalStatus = msg
                     onProgress?(max(current - 1, 0), total)
-                    RenewalScheduler.shared.updateRenewalLiveActivity(
-                        currentIndex: current,
-                        totalCount: total,
-                        currentName: displayName
-                    )
                 },
                 onTwoFactorRequested: onTwoFactorRequested
             )
@@ -450,18 +444,16 @@ final class AppStoreState: ObservableObject {
             onProgress?(bundleIDs.count, bundleIDs.count)
             signingState = .completed(doneSummary)
             batchRenewalStatus = "全部续签完成：共 \(renewedCount) 个应用（含自身，无需退出）"
-            await RenewalScheduler.shared.finishRenewalLiveActivity(
-                totalCount: bundleIDs.count,
+            RenewalScheduler.shared.notifyBatchRenewalResult(
                 success: true,
-                statusText: "全部完成 · 已完成 \(renewedCount)/\(bundleIDs.count)"
+                statusText: "全部完成 · 已续签 \(renewedCount) 个应用（含自身）"
             )
             return (true, renewedCount, doneSummary)
         } catch {
             let errMsg = "批量续签失败：\(error.localizedDescription)"
             signingState = .failed(error.localizedDescription)
             batchRenewalStatus = errMsg
-            await RenewalScheduler.shared.finishRenewalLiveActivity(
-                totalCount: bundleIDs.count,
+            RenewalScheduler.shared.notifyBatchRenewalResult(
                 success: false,
                 statusText: errMsg
             )

@@ -19,12 +19,8 @@ targets:
     platform: iOS
     sources:
       - path: Sources/SideKiteLite
-      - path: Sources/Shared
       - path: Resources
         buildPhase: resources
-    dependencies:
-      - target: SideKiteLiveActivity
-        embed: true
     entitlements:
       path: Config/SideKiteLite.entitlements
     settings:
@@ -65,20 +61,3 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.zhosix.sidekite.lite.renewal
-
-  SideKiteLiveActivity:
-    type: app-extension
-    platform: iOS
-    sources:
-      - path: Extensions/LiveActivityWidget/SideKiteLiveActivityBundle.swift
-      - path: Sources/Shared
-    entitlements:
-      path: Extensions/LiveActivityWidget/LiveActivityWidget.entitlements
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.zhosix.sidekite.lite.widget
-        GENERATE_INFOPLIST_FILE: NO
-        INFOPLIST_FILE: Config/LiveActivityInfo.plist
-        SWIFT_VERSION: "5.9"
-        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
-        TARGETED_DEVICE_FAMILY: "1,2"

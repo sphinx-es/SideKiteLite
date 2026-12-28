@@ -2,7 +2,7 @@ import AppIntents
 import Foundation
 
 /// 快捷指令动作：后台免 VPN 全部续签（无需打开 App）
-struct RenewAllAppsIntent: LiveActivityIntent, ProgressReportingIntent {
+struct RenewAllAppsIntent: AppIntent, ProgressReportingIntent {
     static var title: LocalizedStringResource = "全部续签"
     static var description = IntentDescription("免 VPN 自动续签所有已安装应用及 SideKite Lite 自身。")
     static var openAppWhenRun: Bool = false
