@@ -77,9 +77,14 @@ final class AppStoreState: ObservableObject {
         let destURL = certFolder.appendingPathComponent(targetName)
         try fileManager.copyItem(at: sourceURL, to: destURL)
 
-        let profile = try CertificateManager.parseProvisioningProfile(from: destURL, savedFileName: targetName)
-        profiles.insert(profile, at: 0)
-        saveState()
+        do {
+            let profile = try CertificateManager.parseProvisioningProfile(from: destURL, savedFileName: targetName)
+            profiles.insert(profile, at: 0)
+            saveState()
+        } catch {
+            try? fileManager.removeItem(at: destURL)
+            throw error
+        }
     }
 
     func importP12(from sourceURL: URL, password: String) throws {
@@ -93,8 +98,89 @@ final class AppStoreState: ObservableObject {
         let destURL = certFolder.appendingPathComponent(targetName)
         try fileManager.copyItem(at: sourceURL, to: destURL)
 
-        let cert = try CertificateManager.parseP12Certificate(from: destURL, password: password, savedFileName: targetName)
-        certificates.insert(cert, at: 0)
+        do {
+            let cert = try CertificateManager.parseP12Certificate(from: destURL, password: password, savedFileName: targetName)
+            certificates.insert(cert, at: 0)
+            saveState()
+        } catch {
+            try? fileManager.removeItem(at: destURL)
+            throw error
+        }
+    }
+
+    func deleteCertificate(_ cert: SigningCertificate) {
+        let certFolder = documentsDir.appendingPathComponent("Certs", isDirectory: true)
+        try? fileManager.removeItem(at: certFolder.appendingPathComponent(cert.p12FileName))
+        certificates.removeAll { $0.id == cert.id }
+        saveState()
+    }
+
+    func deleteProfile(_ profile: ProvisioningProfile) {
+        let certFolder = documentsDir.appendingPathComponent("Certs", isDirectory: true)
+        try? fileManager.removeItem(at: certFolder.appendingPathComponent(profile.fileName))
+        profiles.removeAll { $0.id == profile.id }
+        saveState()
+    }
+
+    func validateAndImportPairingFile(from sourceURL: URL, isDirect: Bool) throws {
+        let accessed = sourceURL.startAccessingSecurityScopedResource()
+        defer { if accessed { sourceURL.stopAccessingSecurityScopedResource() } }
+
+        let data = try Data(contentsOf: sourceURL)
+        let isClassicPlist: Bool = {
+            guard let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] else {
+                return false
+            }
+            return plist["DeviceCertificate"] != nil && plist["HostCertificate"] != nil && plist["HostPrivateKey"] != nil
+        }()
+
+        let isRpJsonOrPlist: Bool = {
+            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                return json["remote_unlock_host_key"] != nil
+                    || json["peer_public_key"] != nil
+                    || json["identifier"] != nil
+                    || json["private_key"] != nil
+            }
+            if let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] {
+                return plist["remote_unlock_host_key"] != nil || plist["ServiceID"] != nil
+            }
+            return false
+        }()
+
+        if isDirect {
+            if !isClassicPlist {
+                if isRpJsonOrPlist {
+                    throw NSError(domain: "SideKitePairing", code: 1, userInfo: [
+                        NSLocalizedDescriptionKey: "导入失败：该文件是本地回环配对文件（RpPairingFile），请导入到下方「本地回环配对」。"
+                    ])
+                }
+                throw NSError(domain: "SideKitePairing", code: 2, userInfo: [
+                    NSLocalizedDescriptionKey: "导入失败：不是有效的经典直连配对文件（缺少 DeviceCertificate / HostCertificate / HostPrivateKey）。"
+                ])
+            }
+        } else {
+            if !isRpJsonOrPlist {
+                if isClassicPlist {
+                    throw NSError(domain: "SideKitePairing", code: 3, userInfo: [
+                        NSLocalizedDescriptionKey: "导入失败：该文件是经典直连配对文件，请导入到上方「免 VPN 直连配对」。"
+                    ])
+                }
+                throw NSError(domain: "SideKitePairing", code: 4, userInfo: [
+                    NSLocalizedDescriptionKey: "导入失败：不是有效的本地回环配对文件（RpPairingFile）。"
+                ])
+            }
+        }
+
+        let targetFileName = isDirect ? "direct_pairing.mobiledevicepairing" : "pairing.mobiledevicepairing"
+        let dest = documentsDir.appendingPathComponent(targetFileName)
+        try? fileManager.removeItem(at: dest)
+        try data.write(to: dest, options: .atomic)
+
+        if isDirect {
+            directPairingFileName = sourceURL.lastPathComponent
+        } else {
+            pairingFileName = sourceURL.lastPathComponent
+        }
         saveState()
     }
 

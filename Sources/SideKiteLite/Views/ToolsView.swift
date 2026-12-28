@@ -13,6 +13,7 @@ struct ToolsView: View {
     @Environment(\.openURL) private var openURL
     @StateObject private var selfPairing = SelfPairingManager()
     @State private var activePairingImporter: PairingImportTarget?
+    @State private var pairingErrorMessage: String?
     @State private var selectedJITBundleID = ""
 
     var body: some View {
@@ -196,18 +197,20 @@ struct ToolsView: View {
             .sheet(item: $activePairingImporter) { target in
                 DocumentPickerSheet(allowedTypes: [.data, .xml, .propertyList]) { urls in
                     guard let url = urls.first else { return }
-                    let fileName = (target == .direct) ? "direct_pairing.mobiledevicepairing" : "pairing.mobiledevicepairing"
-                    let dest = store.documentsDir.appendingPathComponent(fileName)
-                    try? FileManager.default.removeItem(at: dest)
-                    if (try? FileManager.default.copyItem(at: url, to: dest)) != nil {
-                        if target == .direct {
-                            store.directPairingFileName = url.lastPathComponent
-                        } else {
-                            store.pairingFileName = url.lastPathComponent
-                        }
-                        store.saveState()
+                    do {
+                        try store.validateAndImportPairingFile(from: url, isDirect: target == .direct)
+                    } catch {
+                        pairingErrorMessage = error.localizedDescription
                     }
                 }
+            }
+            .alert("配对文件校验失败", isPresented: Binding(
+                get: { pairingErrorMessage != nil },
+                set: { if !$0 { pairingErrorMessage = nil } }
+            )) {
+                Button("确定", role: .cancel) {}
+            } message: {
+                Text(pairingErrorMessage ?? "")
             }
         }
     }

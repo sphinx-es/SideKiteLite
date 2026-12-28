@@ -100,17 +100,25 @@ struct SigningView: View {
                 if !store.certificates.isEmpty {
                     Section("已导入 P12 证书") {
                         ForEach(store.certificates) { cert in
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(cert.commonName)
-                                    .font(.body.weight(.medium))
-                                Text("Team: \(cert.teamID) · \(cert.serialNumber)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(cert.commonName)
+                                        .font(.body.weight(.medium))
+                                    Text("Team: \(cert.teamID) · \(cert.serialNumber)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button("删除", role: .destructive) {
+                                    store.deleteCertificate(cert)
+                                }
+                                .buttonStyle(.bordered)
+                                .buttonBorderShape(.capsule)
+                                .controlSize(.small)
                             }
                         }
                         .onDelete { offsets in
-                            store.certificates.remove(atOffsets: offsets)
-                            store.saveState()
+                            offsets.map { store.certificates[$0] }.forEach(store.deleteCertificate)
                         }
                     }
                 }
@@ -118,17 +126,25 @@ struct SigningView: View {
                 if !store.profiles.isEmpty {
                     Section("已导入描述文件") {
                         ForEach(store.profiles) { prof in
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(prof.name)
-                                    .font(.body.weight(.medium))
-                                Text("Team: \(prof.teamIdentifier) · \(prof.bundleIDPattern)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(prof.name)
+                                        .font(.body.weight(.medium))
+                                    Text("Team: \(prof.teamIdentifier) · \(prof.bundleIDPattern)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button("删除", role: .destructive) {
+                                    store.deleteProfile(prof)
+                                }
+                                .buttonStyle(.bordered)
+                                .buttonBorderShape(.capsule)
+                                .controlSize(.small)
                             }
                         }
                         .onDelete { offsets in
-                            store.profiles.remove(atOffsets: offsets)
-                            store.saveState()
+                            offsets.map { store.profiles[$0] }.forEach(store.deleteProfile)
                         }
                     }
                 }
@@ -136,21 +152,17 @@ struct SigningView: View {
             .listStyle(.insetGrouped)
             .navigationTitle("签名")
             .navigationBarTitleDisplayMode(.inline)
-            .fileImporter(
-                isPresented: $showP12Importer,
-                allowedContentTypes: [UTType(filenameExtension: "p12") ?? .data]
-            ) { result in
-                if case .success(let url) = result {
+            .sheet(isPresented: $showP12Importer) {
+                DocumentPickerSheet(allowedTypes: [UTType(filenameExtension: "p12") ?? .data, .data]) { urls in
+                    guard let url = urls.first else { return }
                     pendingP12URL = url
                     p12Password = ""
                     showPasswordAlert = true
                 }
             }
-            .fileImporter(
-                isPresented: $showProfileImporter,
-                allowedContentTypes: [UTType(filenameExtension: "mobileprovision") ?? .data]
-            ) { result in
-                if case .success(let url) = result {
+            .sheet(isPresented: $showProfileImporter) {
+                DocumentPickerSheet(allowedTypes: [UTType(filenameExtension: "mobileprovision") ?? .data, .data]) { urls in
+                    guard let url = urls.first else { return }
                     do {
                         try store.importProfile(from: url)
                     } catch {
