@@ -78,7 +78,36 @@ async fn diagnose_afc(provider: &LdprobeProvider) -> String {
             Ok(mut ld) => {
                 if let Ok(pf) = provider.get_pairing_file().await {
                     lines.push(format!("lockdown.start_session={:?}", ld.start_session(&pf).await));
-                    lines.push(format!("start_service(afc)={:?}", ld.start_service("com.apple.afc").await));
+                    match ld.start_service("com.apple.afc").await {
+                        Ok((port, ssl)) => {
+                            lines.push(format!("start_service(afc)=Ok(({port}, {ssl}))"));
+                            if let Ok(tokio_tcp) = connect_ldprobe_socket(provider.local_ip, port).await {
+                                if let Ok(std_tcp) = tokio_tcp.into_std() {
+                                    let _ = std_tcp.set_nonblocking(false);
+                                    if let Ok(dup_tcp) = std_tcp.try_clone() {
+                                        let res = tokio::task::spawn_blocking(move || -> Result<String, String> {
+                                            use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode};
+                                            let mut builder = SslConnector::builder(SslMethod::tls()).map_err(|e| format!("{e}"))?;
+                                            builder.set_certificate(&pf.host_certificate).map_err(|e| format!("{e}"))?;
+                                            builder.set_private_key(&pf.host_private_key).map_err(|e| format!("{e}"))?;
+                                            builder.set_verify(SslVerifyMode::empty());
+                                            let ssl = builder.build().configure().map_err(|e| format!("{e}"))?.into_ssl("Device").map_err(|e| format!("{e}"))?;
+                                            let stream = ssl.connect(std_tcp).map_err(|e| format!("ssl_connect: {e}"))?;
+                                            std::mem::forget(stream);
+                                            Ok("handshake_ok".to_string())
+                                        }).await;
+                                        lines.push(format!("blocking_ssl={:?}", res));
+                                        let _ = dup_tcp.set_nonblocking(true);
+                                        if let Ok(plain_tokio) = tokio::net::TcpStream::from_std(dup_tcp) {
+                                            let mut plain_afc = AfcClient::new(Idevice::new(Box::new(plain_tokio), "unwrap-afc".to_string()));
+                                            lines.push(format!("unwrap_plain_afc={:?}", plain_afc.get_device_info().await));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Err(e) => lines.push(format!("start_service(afc) err={e:?}")),
+                    }
                     let _ = ld.shutdown().await;
                 }
             }
