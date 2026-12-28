@@ -708,15 +708,43 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                     pairing_file,
                     label: "SideKiteLite".to_string(),
                 };
-                if let Err(e) = sideloader
+
+                // 按照原版 SideKite (DirectLockdownHeartbeat) 与 iOS lockdown 机制：
+                // 必须先启动并保持 com.apple.mobile.heartbeat，否则 iOS 会自动关闭 afcd 等服务连接
+                use idevice::IdeviceService;
+                use idevice::heartbeat::HeartbeatClient;
+                let hb_task = match HeartbeatClient::connect(&ldprobe_provider).await {
+                    Ok(mut hb) => Some(tokio::spawn(async move {
+                        let mut interval = 10u64;
+                        loop {
+                            match hb.get_marco(interval).await {
+                                Ok(next) => {
+                                    interval = next + 5;
+                                    if hb.send_polo().await.is_err() {
+                                        break;
+                                    }
+                                }
+                                Err(_) => break,
+                            }
+                        }
+                    })),
+                    Err(_) => None,
+                };
+
+                let install_res = sideloader
                     .install_app(
                         &ldprobe_provider,
                         PathBuf::from(&ipa_str),
                         None::<fn(f32) -> std::future::Ready<()>>,
                         Some(&pairing_bytes),
                     )
-                    .await
-                {
+                    .await;
+
+                if let Some(handle) = hb_task {
+                    handle.abort();
+                }
+
+                if let Err(e) = install_res {
                     let diag = diagnose_afc(&ldprobe_provider).await;
                     return Err(format!("免 VPN 直连安装失败: {e:?}\n\n[AFC诊断]\n{diag}"));
                 }
