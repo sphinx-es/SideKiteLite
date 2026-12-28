@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// SideKite 风格浅色渐变图标徽章（与原版设置/列表页一致的柔和圆角方框）
 struct SideKiteIconBadge: View {
@@ -123,6 +124,34 @@ struct TopCapsulePicker<T: Hashable>: View {
         .overlay {
             Capsule()
                 .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
+        }
+    }
+}
+
+/// 原生 UIDocumentPickerViewController 包装器（asCopy: true 确保点「打开」立刻关闭并返回 App）
+struct DocumentPickerSheet: UIViewControllerRepresentable {
+    let allowedTypes: [UTType]
+    let onPick: ([URL]) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onPick: onPick)
+    }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: allowedTypes, asCopy: true)
+        picker.allowsMultipleSelection = false
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onPick: ([URL]) -> Void
+        init(onPick: @escaping ([URL]) -> Void) { self.onPick = onPick }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            onPick(urls)
         }
     }
 }

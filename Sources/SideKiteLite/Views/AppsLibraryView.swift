@@ -56,26 +56,18 @@ struct AppsLibraryView: View {
                     }
                 }
             }
-            .fileImporter(
-                isPresented: $showImporter,
-                allowedContentTypes: ipaTypes,
-                allowsMultipleSelection: true
-            ) { result in
-                switch result {
-                case .success(let urls):
-                    for url in urls {
-                        do {
-                            if segment == .liveContainer {
-                                try containerManager.installIPAIntoContainer(from: url)
-                            } else {
-                                try store.importIPA(from: url)
-                            }
-                        } catch {
-                            errorMessage = error.localizedDescription
+            .sheet(isPresented: $showImporter) {
+                DocumentPickerSheet(allowedTypes: [.data, .archive]) { urls in
+                    guard let url = urls.first else { return }
+                    do {
+                        if segment == .liveContainer {
+                            try containerManager.installIPAIntoContainer(from: url)
+                        } else {
+                            try store.importIPA(from: url)
                         }
+                    } catch {
+                        errorMessage = error.localizedDescription
                     }
-                case .failure(let error):
-                    errorMessage = error.localizedDescription
                 }
             }
             .sheet(item: $selectedAppForSigning) { app in
