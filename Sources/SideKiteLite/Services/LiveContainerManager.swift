@@ -117,11 +117,12 @@ final class LiveContainerManager: ObservableObject {
                         account: account
                     )
                     let signedURL = URL(fileURLWithPath: signedPath)
-                    if fm.fileExists(atPath: signedURL.path) {
+                    if fm.fileExists(atPath: signedURL.path),
+                       signedURL.standardizedFileURL != appBundleURL.standardizedFileURL {
                         try? fm.removeItem(at: appBundleURL)
-                        try? fm.copyItem(at: signedURL, to: appBundleURL)
-                        launchBundleURL = appBundleURL
+                        try fm.copyItem(at: signedURL, to: appBundleURL)
                     }
+                    launchBundleURL = appBundleURL
                 } catch {
                     statusMessage = "容器补签失败：\(error.localizedDescription)"
                     return
