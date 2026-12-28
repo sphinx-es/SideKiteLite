@@ -162,24 +162,20 @@ final class RenewalScheduler {
             )
             currentRenewalActivity = nil
             let finalContent = ActivityContent(state: state, staleDate: nil)
-            await activity.update(finalContent)
-            try? await Task.sleep(nanoseconds: 800_000_000)
+            let alertConfig = AlertConfiguration(
+                title: LocalizedStringResource(stringLiteral: success ? "ID 签续签全部完成" : "ID 签续签失败"),
+                body: LocalizedStringResource(stringLiteral: statusText),
+                sound: .default
+            )
+            await activity.update(finalContent, alertConfiguration: alertConfig)
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
             await activity.end(finalContent, dismissalPolicy: .immediate)
+        } else if useFallbackNotification {
+            sendFallbackProgressNotification(
+                title: success ? "ID 签续签 (100% 全部完成)" : "ID 签续签失败",
+                body: statusText
+            )
         }
-
-        // 无论 iPadOS/iOS 顶部实时活动卡片是否已到时自动收起，结束时统一弹出 1 条系统完成横幅提示“全部完成”
-        let doneContent = UNMutableNotificationContent()
-        doneContent.title = success ? "ID 签续签 · 全部完成" : "ID 签续签失败"
-        doneContent.body = statusText
-        doneContent.sound = nil
-        doneContent.interruptionLevel = .active
-        let doneReq = UNNotificationRequest(
-            identifier: "sidekite_batch_renew_done",
-            content: doneContent,
-            trigger: nil
-        )
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["sidekite_batch_renew_done"])
-        try? await UNUserNotificationCenter.current().add(doneReq)
 
         useFallbackNotification = false
     }
