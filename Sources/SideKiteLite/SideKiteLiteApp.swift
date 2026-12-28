@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct SideKiteLiteApp: App {
-    @StateObject private var store = AppStoreState()
+    @StateObject private var store = AppStoreState.shared
 
     init() {
         RenewalScheduler.shared.requestNotificationPermission()
@@ -15,7 +15,7 @@ struct SideKiteLiteApp: App {
                 .environmentObject(store)
                 .onAppear {
                     RenewalScheduler.shared.registerBackgroundTasks {
-                        await store.renewAllApps(onTwoFactorRequested: {})
+                        await AppStoreState.shared.renewAllApps(onTwoFactorRequested: {})
                         return true
                     }
                 }
@@ -29,7 +29,9 @@ struct SideKiteLiteApp: App {
         if url.scheme?.lowercased() == "sidekitelite" {
             let action = (url.host ?? url.path).lowercased()
             if action.contains("renew") {
-                Task {
+                store.selectedTab = .apps
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 300_000_000)
                     await store.renewAllApps(onTwoFactorRequested: {})
                 }
             }
@@ -48,12 +50,11 @@ struct SideKiteLiteApp: App {
 
 struct MainTabView: View {
     @EnvironmentObject var store: AppStoreState
-    @State private var selectedTab: MainTab = .apps
 
     var body: some View {
         ZStack(alignment: .bottom) {
             Group {
-                switch selectedTab {
+                switch store.selectedTab {
                 case .apps:
                     AppsLibraryView()
                 case .signing:
@@ -69,7 +70,7 @@ struct MainTabView: View {
                 Color.clear.frame(height: 76)
             }
 
-            FloatingGlassTabBar(selectedTab: $selectedTab)
+            FloatingGlassTabBar(selectedTab: $store.selectedTab)
         }
         .ignoresSafeArea(.keyboard)
     }

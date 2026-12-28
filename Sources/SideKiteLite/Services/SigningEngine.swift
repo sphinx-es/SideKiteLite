@@ -4,6 +4,9 @@ import SwiftUI
 /// 核心应用状态与签名流水线协调器（已彻底剥离软件源、越狱源、App Store、TestFlight 与小莺助手）
 @MainActor
 final class AppStoreState: ObservableObject {
+    static let shared = AppStoreState()
+
+    @Published var selectedTab: MainTab = .apps
     @Published var apps: [ManagedApp] = []
     @Published var certificates: [SigningCertificate] = []
     @Published var profiles: [ProvisioningProfile] = []
