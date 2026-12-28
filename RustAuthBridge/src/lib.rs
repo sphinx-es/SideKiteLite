@@ -85,6 +85,7 @@ async fn diagnose_afc(provider: &LdprobeProvider) -> String {
                 }
                 // 测试强制 TLS 1.2 连接 AFC
                 if let Ok(tcp) = connect_ldprobe_socket(provider.local_ip, port).await {
+                    use rustls::pki_types::pem::PemObject;
                     let mut root_store = rustls::RootCertStore::empty();
                     let _ = root_store.add(pf.root_certificate.clone());
                     if let Ok(key) = rustls::pki_types::PrivateKeyDer::from_pem_slice(&pf.host_private_key) {
