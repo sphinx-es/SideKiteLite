@@ -148,9 +148,24 @@ final class LiveContainerManager: ObservableObject {
                 }
                 statusMessage = "容器 \(app.displayName) 已拉起"
             } catch {
-                statusMessage = error.localizedDescription
+                let diag = Self.inspectBinaryHeader(at: execURL)
+                statusMessage = "\(error.localizedDescription)\n[Mach-O 诊断: \(diag)]"
             }
         }
+    }
+
+    private static func inspectBinaryHeader(at url: URL) -> String {
+        guard let fh = try? FileHandle(forReadingFrom: url),
+              let head = try? fh.read(upToCount: 32),
+              head.count >= 28 else {
+            return "无法读取文件头"
+        }
+        let attrs = (try? FileManager.default.attributesOfItem(atPath: url.path)) ?? [:]
+        let fsize = attrs[.size] as? Int64 ?? -1
+        func u32(_ off: Int) -> UInt32 {
+            UInt32(head[off]) | (UInt32(head[off+1]) << 8) | (UInt32(head[off+2]) << 16) | (UInt32(head[off+3]) << 24)
+        }
+        return String(format: "magic=0x%08X type=%u flags=0x%08X size=%lld", u32(0), u32(12), u32(24), fsize)
     }
 
     func resetContainerData(_ app: ContainerApp) {
