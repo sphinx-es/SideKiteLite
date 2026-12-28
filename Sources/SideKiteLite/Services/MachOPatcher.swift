@@ -118,7 +118,7 @@ final class MachOPatcher {
                 writeUInt32(lcRpath, to: &data, at: cmdOffset)
                 writeUInt32(UInt32(cmdSize), to: &data, at: cmdOffset + 4)
                 writeUInt32(12, to: &data, at: cmdOffset + 8)
-                let rpathStr = "@loader_path\0".data(using: .utf8)!
+                let rpathStr = "@rpath\0".data(using: .utf8)!
                 let len = min(rpathStr.count, cmdSize - 12)
                 data.replaceSubrange((cmdOffset + 12)..<(cmdOffset + 12 + len), with: rpathStr.prefix(len))
             }
