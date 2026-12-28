@@ -1,11 +1,18 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+private enum PairingImportTarget: Identifiable {
+    case direct
+    case loopback
+
+    var id: Int { hashValue }
+}
+
 struct ToolsView: View {
     @EnvironmentObject var store: AppStoreState
     @Environment(\.openURL) private var openURL
     @StateObject private var selfPairing = SelfPairingManager()
-    @State private var showPairingImporter = false
+    @State private var activePairingImporter: PairingImportTarget?
     @State private var selectedJITBundleID = ""
 
     var body: some View {
@@ -13,7 +20,46 @@ struct ToolsView: View {
             List {
                 Section {
                     HStack(spacing: 12) {
-                        SideKiteIconBadge(systemName: "person.badge.key.fill", color: .blue)
+                        SideKiteIconBadge(systemName: "bolt.horizontal.fill", color: .blue)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("免 VPN 直连配对文件")
+                                .font(.body.weight(.semibold))
+                            Text(store.directPairingFileName ?? "未导入（支持 .plist / .mobiledevicepairing）")
+                                .font(.caption)
+                                .foregroundStyle(store.directPairingFileName == nil ? Color.secondary : Color.green)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        Button(store.directPairingFileName == nil ? "导入" : "更换") {
+                            activePairingImporter = .direct
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.small)
+                    }
+
+                    if store.directPairingFileName != nil {
+                        Button(role: .destructive) {
+                            let dest = store.documentsDir.appendingPathComponent("direct_pairing.mobiledevicepairing")
+                            try? FileManager.default.removeItem(at: dest)
+                            store.directPairingFileName = nil
+                            store.saveState()
+                        } label: {
+                            HStack(spacing: 12) {
+                                SideKiteIconBadge(systemName: "trash", color: .red)
+                                Text("移除直连配对")
+                            }
+                        }
+                    }
+                } header: {
+                    Text("免 VPN 直连配对")
+                } footer: {
+                    Text("导入经典直连配对文件（UDID 命名的 .plist 或 .mobiledevicepairing）。连接 Wi-Fi 或个人热点即可免 VPN 直接签名安装与续签。")
+                }
+
+                Section {
+                    HStack(spacing: 12) {
+                        SideKiteIconBadge(systemName: "person.badge.key.fill", color: .indigo)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("iOS 27+ 本机自我配对")
                                 .font(.body.weight(.semibold))
@@ -50,20 +96,20 @@ struct ToolsView: View {
                     }
 
                     HStack(spacing: 12) {
-                        SideKiteIconBadge(systemName: "iphone.and.arrow.forward", color: .indigo)
+                        SideKiteIconBadge(systemName: "globe", color: .teal)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("配对文件 (.plist / .mobiledevicepairing)")
+                            Text("本地回环配对文件")
                                 .font(.body.weight(.medium))
-                            Text(store.pairingFileName ?? "未导入配对文件")
+                            Text(store.pairingFileName ?? "未导入（UUID 命名 RpPairingFile）")
                                 .font(.caption)
                                 .foregroundStyle(store.pairingFileName == nil ? Color.secondary : Color.green)
                                 .lineLimit(1)
                         }
                         Spacer()
-                        Button(store.pairingFileName == nil ? "导入文件" : "重新导入") {
-                            showPairingImporter = true
+                        Button(store.pairingFileName == nil ? "导入" : "更换") {
+                            activePairingImporter = .loopback
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.bordered)
                         .buttonBorderShape(.capsule)
                         .controlSize(.small)
                     }
@@ -89,14 +135,14 @@ struct ToolsView: View {
                         } label: {
                             HStack(spacing: 12) {
                                 SideKiteIconBadge(systemName: "trash", color: .red)
-                                Text("清除当前配对文件")
+                                Text("移除回环配对")
                             }
                         }
                     }
                 } header: {
-                    Text("设备配对（免电脑 / 文件导入）")
+                    Text("本地回环配对")
                 } footer: {
-                    Text("已导入经典配对文件（.mobiledevicepairing / .plist）时，连接 Wi-Fi 或开启个人热点即可免 VPN 直连安装/续签。iOS 27+ 本机自我配对请点击「开始配对」，前往「设置 → 隐私与安全性 → 开发者模式」选择 SideKiteLite 并输入验证码。")
+                    Text("用于 RemotePairing / 本机自我配对文件。若同时导入了「免 VPN 直连配对文件」，签名安装时将优先使用免 VPN 直连通道。")
                 }
 
                 Section("JIT 调试") {
@@ -147,17 +193,18 @@ struct ToolsView: View {
             .listStyle(.insetGrouped)
             .navigationTitle("工具")
             .navigationBarTitleDisplayMode(.inline)
-            .fileImporter(
-                isPresented: $showPairingImporter,
-                allowedContentTypes: [UTType(filenameExtension: "mobiledevicepairing") ?? .data, .xml, .propertyList]
-            ) { result in
-                if case .success(let url) = result {
-                    let accessed = url.startAccessingSecurityScopedResource()
-                    defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                    let dest = store.documentsDir.appendingPathComponent("pairing.mobiledevicepairing")
+            .sheet(item: $activePairingImporter) { target in
+                DocumentPickerSheet(allowedTypes: [.data, .xml, .propertyList]) { urls in
+                    guard let url = urls.first else { return }
+                    let fileName = (target == .direct) ? "direct_pairing.mobiledevicepairing" : "pairing.mobiledevicepairing"
+                    let dest = store.documentsDir.appendingPathComponent(fileName)
                     try? FileManager.default.removeItem(at: dest)
                     if (try? FileManager.default.copyItem(at: url, to: dest)) != nil {
-                        store.pairingFileName = url.lastPathComponent
+                        if target == .direct {
+                            store.directPairingFileName = url.lastPathComponent
+                        } else {
+                            store.pairingFileName = url.lastPathComponent
+                        }
                         store.saveState()
                     }
                 }

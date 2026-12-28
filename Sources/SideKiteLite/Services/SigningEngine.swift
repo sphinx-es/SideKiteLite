@@ -9,6 +9,7 @@ final class AppStoreState: ObservableObject {
     @Published var profiles: [ProvisioningProfile] = []
     @Published var accounts: [AppleSigningAccount] = []
     @Published var signingState: SigningTaskState = .idle
+    @Published var directPairingFileName: String?
     @Published var pairingFileName: String?
 
     let otaInstaller = LocalOTAInstaller()
@@ -110,9 +111,15 @@ final class AppStoreState: ObservableObject {
             return
         }
 
-        let pairingURL = documentsDir.appendingPathComponent("pairing.mobiledevicepairing")
-        guard fileManager.fileExists(atPath: pairingURL.path) else {
-            signingState = .failed("请先在「工具」页导入 .mobiledevicepairing / .plist 配对文件")
+        let directPairingURL = documentsDir.appendingPathComponent("direct_pairing.mobiledevicepairing")
+        let loopbackPairingURL = documentsDir.appendingPathComponent("pairing.mobiledevicepairing")
+        let pairingURL: URL
+        if fileManager.fileExists(atPath: directPairingURL.path) {
+            pairingURL = directPairingURL
+        } else if fileManager.fileExists(atPath: loopbackPairingURL.path) {
+            pairingURL = loopbackPairingURL
+        } else {
+            signingState = .failed("请先在「工具」页导入免 VPN 直连配对文件或本地回环配对文件")
             return
         }
 
@@ -235,6 +242,7 @@ final class AppStoreState: ObservableObject {
         var certificates: [SigningCertificate]
         var profiles: [ProvisioningProfile]
         var accounts: [AppleSigningAccount]
+        var directPairingFileName: String?
         var pairingFileName: String?
     }
 
@@ -244,6 +252,7 @@ final class AppStoreState: ObservableObject {
             certificates: certificates,
             profiles: profiles,
             accounts: accounts,
+            directPairingFileName: directPairingFileName,
             pairingFileName: pairingFileName
         )
         if let data = try? JSONEncoder().encode(payload) {
@@ -260,6 +269,7 @@ final class AppStoreState: ObservableObject {
         certificates = decoded.certificates
         profiles = decoded.profiles
         accounts = decoded.accounts
+        directPairingFileName = decoded.directPairingFileName
         pairingFileName = decoded.pairingFileName
     }
 }
