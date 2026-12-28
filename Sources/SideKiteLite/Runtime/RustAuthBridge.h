@@ -32,6 +32,8 @@ bool sidekite_iloader_install_ipa(
     const char * _Nonnull pairing_path,
     const char * _Nullable rp_host,
     uint16_t rp_port,
+    const char * _Nullable custom_bundle_id,
+    const char * _Nullable custom_display_name,
     SideKiteTwoFactorFn _Nonnull two_factor_cb,
     void * _Nullable two_factor_ctx,
     char * _Nullable * _Nullable out_error
@@ -58,6 +60,7 @@ bool sidekite_p12_sign_and_install_ipa(
     const char * _Nonnull profile_path,
     const char * _Nonnull pairing_path,
     const char * _Nullable custom_bundle_id,
+    const char * _Nullable custom_display_name,
     char * _Nullable * _Nullable out_error
 );
 

@@ -262,6 +262,8 @@ final class AppStoreState: ObservableObject {
                 ipaPath: sourceIPA.path,
                 pairingPath: pairingURL.path,
                 account: account,
+                customBundleID: options.customBundleID,
+                customDisplayName: options.customDisplayName,
                 onTwoFactorRequested: onTwoFactorRequested
             )
             if let idx = apps.firstIndex(where: { $0.id == app.id }) {
@@ -319,7 +321,8 @@ final class AppStoreState: ObservableObject {
                 p12Password: certificate.password,
                 profilePath: profileURL.path,
                 pairingPath: directPairingURL.path,
-                customBundleID: options.customBundleID
+                customBundleID: options.customBundleID,
+                customDisplayName: options.customDisplayName
             )
             if let idx = apps.firstIndex(where: { $0.id == app.id }) {
                 apps[idx].bundleID = effectiveBundleID

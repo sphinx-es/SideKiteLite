@@ -197,6 +197,8 @@ final class AppleIDAuthService {
         ipaPath: String,
         pairingPath: String,
         account: AppleSigningAccount,
+        customBundleID: String = "",
+        customDisplayName: String = "",
         onTwoFactorRequested: @escaping () -> Void
     ) async throws {
         let password = loadPasswordFromKeychain(account: account.appleID) ?? ""
@@ -222,19 +224,25 @@ final class AppleIDAuthService {
                                 ipaPath.withCString { ipaC in
                                     pairingPath.withCString { pairC in
                                         rpHost.withCString { rpHostC in
-                                            sidekite_iloader_install_ipa(
-                                                emailC,
-                                                passC,
-                                                aniC,
-                                                dirC,
-                                                ipaC,
-                                                pairC,
-                                                rpHostC,
-                                                rpPort,
-                                                rustTwoFactorCallback,
-                                                ctxPtr,
-                                                &errPtr
-                                            )
+                                            customBundleID.withCString { bidC in
+                                                customDisplayName.withCString { nameC in
+                                                    sidekite_iloader_install_ipa(
+                                                        emailC,
+                                                        passC,
+                                                        aniC,
+                                                        dirC,
+                                                        ipaC,
+                                                        pairC,
+                                                        rpHostC,
+                                                        rpPort,
+                                                        bidC,
+                                                        nameC,
+                                                        rustTwoFactorCallback,
+                                                        ctxPtr,
+                                                        &errPtr
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -326,7 +334,8 @@ final class AppleIDAuthService {
         p12Password: String,
         profilePath: String,
         pairingPath: String,
-        customBundleID: String
+        customBundleID: String,
+        customDisplayName: String = ""
     ) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             DispatchQueue.global(qos: .userInitiated).async {
@@ -337,15 +346,18 @@ final class AppleIDAuthService {
                             profilePath.withCString { profC in
                                 pairingPath.withCString { pairC in
                                     customBundleID.withCString { bidC in
-                                        sidekite_p12_sign_and_install_ipa(
-                                            ipaC,
-                                            p12C,
-                                            passC,
-                                            profC,
-                                            pairC,
-                                            bidC,
-                                            &errPtr
-                                        )
+                                        customDisplayName.withCString { nameC in
+                                            sidekite_p12_sign_and_install_ipa(
+                                                ipaC,
+                                                p12C,
+                                                passC,
+                                                profC,
+                                                pairC,
+                                                bidC,
+                                                nameC,
+                                                &errPtr
+                                            )
+                                        }
                                     }
                                 }
                             }

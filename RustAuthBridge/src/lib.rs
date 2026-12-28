@@ -428,6 +428,8 @@ pub extern "C" fn sidekite_iloader_install_ipa(
     pairing_path: *const c_char,
     rp_host: *const c_char,
     rp_port: u16,
+    custom_bundle_id: *const c_char,
+    custom_display_name: *const c_char,
     two_factor_cb: TwoFactorFn,
     two_factor_ctx: *mut c_void,
     out_error: *mut *mut c_char,
@@ -443,6 +445,18 @@ pub extern "C" fn sidekite_iloader_install_ipa(
     let dir_str = unsafe { CStr::from_ptr(storage_dir) }.to_string_lossy().into_owned();
     let ipa_str = unsafe { CStr::from_ptr(ipa_path) }.to_string_lossy().into_owned();
     let pair_str = unsafe { CStr::from_ptr(pairing_path) }.to_string_lossy().into_owned();
+    let custom_bid = if custom_bundle_id.is_null() {
+        None
+    } else {
+        let s = unsafe { CStr::from_ptr(custom_bundle_id) }.to_string_lossy().trim().to_string();
+        if s.is_empty() { None } else { Some(s) }
+    };
+    let custom_name = if custom_display_name.is_null() {
+        None
+    } else {
+        let s = unsafe { CStr::from_ptr(custom_display_name) }.to_string_lossy().trim().to_string();
+        if s.is_empty() { None } else { Some(s) }
+    };
     let rp_host_str = if rp_host.is_null() {
         String::new()
     } else {
@@ -679,10 +693,21 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                     }))
                 };
 
+                let effective_app_path = if custom_bid.is_some() || custom_name.is_some() {
+                    isideload::sideload::sign::patch_app_metadata(
+                        PathBuf::from(&ipa_str),
+                        custom_bid.as_deref(),
+                        custom_name.as_deref(),
+                    )
+                    .map_err(|e| format!("修改应用参数失败: {e}"))?
+                } else {
+                    PathBuf::from(&ipa_str)
+                };
+
                 let install_res = sideloader
                     .install_app(
                         &ldprobe_provider,
-                        PathBuf::from(&ipa_str),
+                        effective_app_path,
                         None::<fn(f32) -> std::future::Ready<()>>,
                         Some(&pairing_bytes),
                     )
@@ -929,6 +954,7 @@ pub extern "C" fn sidekite_p12_sign_and_install_ipa(
     profile_path: *const c_char,
     pairing_path: *const c_char,
     custom_bundle_id: *const c_char,
+    custom_display_name: *const c_char,
     out_error: *mut *mut c_char,
 ) -> bool {
     let ipa_str = unsafe { CStr::from_ptr(ipa_path) }.to_string_lossy().into_owned();
@@ -944,6 +970,12 @@ pub extern "C" fn sidekite_p12_sign_and_install_ipa(
         None
     } else {
         let s = unsafe { CStr::from_ptr(custom_bundle_id) }.to_string_lossy().trim().to_string();
+        if s.is_empty() { None } else { Some(s) }
+    };
+    let custom_name = if custom_display_name.is_null() {
+        None
+    } else {
+        let s = unsafe { CStr::from_ptr(custom_display_name) }.to_string_lossy().trim().to_string();
         if s.is_empty() { None } else { Some(s) }
     };
 
@@ -979,6 +1011,7 @@ pub extern "C" fn sidekite_p12_sign_and_install_ipa(
             &key_pkcs8_der,
             &profile_bytes,
             custom_bid.as_deref(),
+            custom_name.as_deref(),
         )
         .map_err(|e| format!("P12 代码签名失败: {e}"))?;
 

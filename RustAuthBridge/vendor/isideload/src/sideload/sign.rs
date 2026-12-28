@@ -50,15 +50,12 @@ where
     Ok(signer.sign(&mut bundle)?)
 }
 
-pub fn sign_with_raw_cert(
-    ipa_path: PathBuf,
-    cert_der: &[u8],
-    key_pkcs8_der: &[u8],
-    profile_bytes: &[u8],
+pub fn patch_app_metadata(
+    ipa_or_app_path: PathBuf,
     custom_bundle_id: Option<&str>,
+    custom_display_name: Option<&str>,
 ) -> Result<PathBuf, Report> {
-    let cert_identity = CertificateIdentity::from_raw_der(cert_der, key_pkcs8_der)?;
-    let mut app = Application::new(ipa_path)?;
+    let mut app = Application::new(ipa_or_app_path)?;
 
     if let Some(new_id) = custom_bundle_id {
         let trimmed = new_id.trim();
@@ -69,6 +66,43 @@ pub fn sign_with_raw_cert(
             }
         }
     }
+
+    if let Some(new_name) = custom_display_name {
+        let trimmed = new_name.trim();
+        if !trimmed.is_empty() {
+            app.bundle.app_info.insert(
+                "CFBundleDisplayName".to_string(),
+                plist::Value::String(trimmed.to_string()),
+            );
+            app.bundle.app_info.insert(
+                "CFBundleName".to_string(),
+                plist::Value::String(trimmed.to_string()),
+            );
+        }
+    }
+
+    plist::to_file_xml(app.bundle.bundle_dir.join("Info.plist"), &app.bundle.app_info)?;
+    for ext in app.bundle.app_extensions() {
+        let ext_plist = ext.bundle_dir.join("Info.plist");
+        if ext_plist.exists() {
+            plist::to_file_xml(ext_plist, &ext.app_info)?;
+        }
+    }
+
+    Ok(app.bundle.bundle_dir)
+}
+
+pub fn sign_with_raw_cert(
+    ipa_path: PathBuf,
+    cert_der: &[u8],
+    key_pkcs8_der: &[u8],
+    profile_bytes: &[u8],
+    custom_bundle_id: Option<&str>,
+    custom_display_name: Option<&str>,
+) -> Result<PathBuf, Report> {
+    let cert_identity = CertificateIdentity::from_raw_der(cert_der, key_pkcs8_der)?;
+    let patched_dir = patch_app_metadata(ipa_path, custom_bundle_id, custom_display_name)?;
+    let app = Application::new(patched_dir)?;
 
     let profile = ProvisioningProfile::parse(profile_bytes)?;
     let certificate_chain = cert_identity.profile_to_certificate_chain(&profile)?;
