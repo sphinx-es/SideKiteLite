@@ -65,84 +65,92 @@ impl IdeviceProvider for LdprobeProvider {
 }
 
 async fn diagnose_afc(provider: &LdprobeProvider) -> String {
-    use idevice::{IdeviceService, RsdService};
     use idevice::afc::AfcClient;
     use idevice::lockdown::LockdownClient;
+    use tokio::time::{Duration, timeout};
 
     let mut lines = Vec::new();
     lines.push(format!("local_ip={}", provider.local_ip));
 
-    if let Ok(mut ld) = LockdownClient::connect(provider).await {
-        if let Ok(pf) = provider.get_pairing_file().await {
-            let legacy = ld.start_session(&pf).await;
-            lines.push(format!("lockdown.start_session={:?}", legacy));
-            if let Ok((port, ssl)) = ld.start_service("com.apple.afc").await {
+    let probe_fut = async {
+        let mut ld = match LockdownClient::connect(provider).await {
+            Ok(ld) => ld,
+            Err(e) => {
+                lines.push(format!("lockdown.connect err={e:?}"));
+                return;
+            }
+        };
+        let pf = match provider.get_pairing_file().await {
+            Ok(p) => p,
+            Err(e) => {
+                lines.push(format!("pairing_file err={e:?}"));
+                return;
+            }
+        };
+        let legacy = ld.start_session(&pf).await;
+        lines.push(format!("lockdown.start_session={:?}", legacy));
+
+        match ld.start_service("com.apple.afc").await {
+            Ok((port, ssl)) => {
                 lines.push(format!("afc=(port:{port}, ssl:{ssl})"));
-                if let Ok(raw_dev) = provider.connect(port).await {
-                    let mut plain_afc = AfcClient::new(raw_dev);
-                    let plain_res = plain_afc.get_device_info().await;
-                    lines.push(format!("plain_afc.get_device_info={:?}", plain_res));
-                }
-                // 测试强制 TLS 1.2 连接 AFC
-                if let Ok(tcp) = connect_ldprobe_socket(provider.local_ip, port).await {
-                    use rustls::pki_types::pem::PemObject;
-                    let mut root_store = rustls::RootCertStore::empty();
-                    let _ = root_store.add(pf.root_certificate.clone());
-                    if let Ok(key) = rustls::pki_types::PrivateKeyDer::from_pem_slice(&pf.host_private_key) {
-                        let cfg = rustls::ClientConfig::builder_with_protocol_versions(&[&rustls::version::TLS12])
-                            .with_root_certificates(root_store)
-                            .with_client_auth_cert(vec![pf.host_certificate.clone()], key);
-                        if let Ok(mut cfg) = cfg {
-                            #[derive(Debug)]
-                            struct NoVerify;
-                            impl rustls::client::danger::ServerCertVerifier for NoVerify {
-                                fn verify_server_cert(&self, _: &rustls::pki_types::CertificateDer<'_>, _: &[rustls::pki_types::CertificateDer<'_>], _: &rustls::pki_types::ServerName<'_>, _: &[u8], _: rustls::pki_types::UnixTime) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
-                                    Ok(rustls::client::danger::ServerCertVerified::assertion())
+                let _ = ld.shutdown().await;
+
+                match connect_ldprobe_socket(provider.local_ip, port).await {
+                    Ok(tcp) => {
+                        use rustls::pki_types::pem::PemObject;
+                        let mut root_store = rustls::RootCertStore::empty();
+                        let _ = root_store.add(pf.root_certificate.clone());
+                        if let Ok(key) = rustls::pki_types::PrivateKeyDer::from_pem_slice(&pf.host_private_key) {
+                            if let Ok(mut cfg) = rustls::ClientConfig::builder_with_protocol_versions(&[&rustls::version::TLS12])
+                                .with_root_certificates(root_store)
+                                .with_client_auth_cert(vec![pf.host_certificate.clone()], key)
+                            {
+                                #[derive(Debug)]
+                                struct NoVerify;
+                                impl rustls::client::danger::ServerCertVerifier for NoVerify {
+                                    fn verify_server_cert(&self, _: &rustls::pki_types::CertificateDer<'_>, _: &[rustls::pki_types::CertificateDer<'_>], _: &rustls::pki_types::ServerName<'_>, _: &[u8], _: rustls::pki_types::UnixTime) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+                                        Ok(rustls::client::danger::ServerCertVerified::assertion())
+                                    }
+                                    fn verify_tls12_signature(&self, _: &[u8], _: &rustls::pki_types::CertificateDer<'_>, _: &rustls::DigitallySignedStruct) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+                                        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+                                    }
+                                    fn verify_tls13_signature(&self, _: &[u8], _: &rustls::pki_types::CertificateDer<'_>, _: &rustls::DigitallySignedStruct) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+                                        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+                                    }
+                                    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+                                        vec![
+                                            rustls::SignatureScheme::RSA_PKCS1_SHA256,
+                                            rustls::SignatureScheme::ECDSA_NISTP256_SHA256,
+                                            rustls::SignatureScheme::RSA_PSS_SHA256,
+                                            rustls::SignatureScheme::RSA_PKCS1_SHA1,
+                                        ]
+                                    }
                                 }
-                                fn verify_tls12_signature(&self, _: &[u8], _: &rustls::pki_types::CertificateDer<'_>, _: &rustls::DigitallySignedStruct) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-                                    Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+                                cfg.dangerous().set_certificate_verifier(std::sync::Arc::new(NoVerify));
+                                let conn = tokio_rustls::TlsConnector::from(std::sync::Arc::new(cfg));
+                                let sni = rustls::pki_types::ServerName::try_from("Device").unwrap();
+                                match conn.connect(sni, tcp).await {
+                                    Ok(tls_stream) => {
+                                        let idev = Idevice::new(Box::new(tls_stream), "tls12-afc".to_string());
+                                        let mut afc12 = AfcClient::new(idev);
+                                        lines.push(format!("tls12_afc.get_device_info={:?}", afc12.get_device_info().await));
+                                    }
+                                    Err(e) => lines.push(format!("tls12_afc.handshake_err={:?}", e)),
                                 }
-                                fn verify_tls13_signature(&self, _: &[u8], _: &rustls::pki_types::CertificateDer<'_>, _: &rustls::DigitallySignedStruct) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-                                    Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
-                                }
-                                fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-                                    vec![
-                                        rustls::SignatureScheme::RSA_PKCS1_SHA256,
-                                        rustls::SignatureScheme::ECDSA_NISTP256_SHA256,
-                                        rustls::SignatureScheme::RSA_PSS_SHA256,
-                                        rustls::SignatureScheme::RSA_PKCS1_SHA1,
-                                    ]
-                                }
-                            }
-                            cfg.dangerous().set_certificate_verifier(std::sync::Arc::new(NoVerify));
-                            let conn = tokio_rustls::TlsConnector::from(std::sync::Arc::new(cfg));
-                            let sni = rustls::pki_types::ServerName::try_from("Device").unwrap();
-                            match conn.connect(sni, tcp).await {
-                                Ok(tls_stream) => {
-                                    let idev = Idevice::new(Box::new(tls_stream), "tls12-afc".to_string());
-                                    let mut afc12 = AfcClient::new(idev);
-                                    lines.push(format!("tls12_afc.get_device_info={:?}", afc12.get_device_info().await));
-                                }
-                                Err(e) => lines.push(format!("tls12_afc.handshake_err={:?}", e)),
                             }
                         }
                     }
+                    Err(e) => lines.push(format!("tls12_afc.tcp_err={:?}", e)),
                 }
             }
-            let ip_res = ld.start_service("com.apple.mobile.installation_proxy").await;
-            lines.push(format!("instproxy={:?}", ip_res));
-            let _ = ld.shutdown().await;
+            Err(e) => {
+                lines.push(format!("start_service(afc) err={e:?}"));
+            }
         }
-    }
+    };
 
-    match AfcClient::connect(provider).await {
-        Ok(mut afc) => {
-            lines.push("tls_afc.connect=OK".to_string());
-            lines.push(format!("tls_afc.get_device_info={:?}", afc.get_device_info().await));
-        }
-        Err(e) => {
-            lines.push(format!("tls_afc.connect err={e:?}"));
-        }
+    if timeout(Duration::from_secs(6), probe_fut).await.is_err() {
+        lines.push("diagnose_afc timeout (6s)".to_string());
     }
 
     lines.join("\n")
