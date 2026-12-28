@@ -14,6 +14,8 @@ struct AppsLibraryView: View {
     @State private var showImporter = false
     @State private var errorMessage: String?
     @State private var selectedAppForSigning: ManagedApp?
+    @State private var showContainer2FAAlert = false
+    @State private var container2FACode = ""
 
     private let ipaTypes: [UTType] = [
         UTType(filenameExtension: "ipa") ?? .data,
@@ -87,6 +89,18 @@ struct AppsLibraryView: View {
             } message: {
                 Text(errorMessage ?? "")
             }
+            .alert("输入 Apple ID 双重认证码", isPresented: $showContainer2FAAlert) {
+                TextField("6 位验证码", text: $container2FACode)
+                    .keyboardType(.numberPad)
+                Button("取消", role: .cancel) {
+                    AppleIDAuthService.shared.cancelTwoFactor()
+                }
+                Button("提交") {
+                    AppleIDAuthService.shared.submitTwoFactorCode(container2FACode)
+                }
+            } message: {
+                Text("请输入刚才弹窗显示的 6 位验证码以完成容器补签")
+            }
         }
     }
 
@@ -127,7 +141,10 @@ struct AppsLibraryView: View {
                             Button("启动") {
                                 let udidPath = store.documentsDir.appendingPathComponent("pairing.udid")
                                 let udid = try? String(contentsOf: udidPath, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
-                                containerManager.launchContainer(app, account: store.accounts.first, pairingUDID: udid)
+                                containerManager.launchContainer(app, account: store.accounts.first, pairingUDID: udid) {
+                                    container2FACode = ""
+                                    showContainer2FAAlert = true
+                                }
                             }
                             .buttonStyle(.borderedProminent)
                             .buttonBorderShape(.capsule)

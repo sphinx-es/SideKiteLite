@@ -98,7 +98,12 @@ final class LiveContainerManager: ObservableObject {
         statusMessage = "已将 \(displayName) 装入容器并完成 MH_DYLIB 转换"
     }
 
-    func launchContainer(_ app: ContainerApp, account: AppleSigningAccount? = nil, pairingUDID: String? = nil) {
+    func launchContainer(
+        _ app: ContainerApp,
+        account: AppleSigningAccount? = nil,
+        pairingUDID: String? = nil,
+        onTwoFactorRequested: @escaping () -> Void = {}
+    ) {
         let appBundleURL = appsDir.appendingPathComponent(app.appFolderRelativePath)
         let sandboxURL = dataDir.appendingPathComponent(app.id.uuidString)
         let execURL = appBundleURL.appendingPathComponent(app.executableName)
@@ -114,7 +119,8 @@ final class LiveContainerManager: ObservableObject {
                     let signedPath = try await AppleIDAuthService.shared.signContainerBundle(
                         appBundlePath: appBundleURL.path,
                         udid: pairingUDID,
-                        account: account
+                        account: account,
+                        onTwoFactorRequested: onTwoFactorRequested
                     )
                     let signedURL = URL(fileURLWithPath: signedPath)
                     if fm.fileExists(atPath: signedURL.path),

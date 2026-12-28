@@ -258,7 +258,8 @@ final class AppleIDAuthService {
     func signContainerBundle(
         appBundlePath: String,
         udid: String?,
-        account: AppleSigningAccount
+        account: AppleSigningAccount,
+        onTwoFactorRequested: @escaping () -> Void
     ) async throws -> String {
         let password = loadPasswordFromKeychain(account: account.appleID) ?? ""
         guard !password.isEmpty else {
@@ -267,7 +268,7 @@ final class AppleIDAuthService {
 
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let storageDir = docs.appendingPathComponent("iloader_auth_storage", isDirectory: true).path
-        let context = TwoFactorBridgeContext(onRequestCode: {})
+        let context = TwoFactorBridgeContext(onRequestCode: onTwoFactorRequested)
         self.active2FAContext = context
         let udidVal = udid ?? ""
 
