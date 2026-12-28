@@ -94,8 +94,7 @@ async fn diagnose_afc(provider: &LdprobeProvider) -> String {
         match ld.start_service("com.apple.afc").await {
             Ok((port, ssl)) => {
                 lines.push(format!("afc=(port:{port}, ssl:{ssl})"));
-                let _ = ld.shutdown().await;
-
+                // 注意：故意先不调用 ld.shutdown()，测试保持 lockdown 会话期间 AFC 是否可用
                 match connect_ldprobe_socket(provider.local_ip, port).await {
                     Ok(tcp) => {
                         use rustls::pki_types::pem::PemObject;
@@ -132,9 +131,10 @@ async fn diagnose_afc(provider: &LdprobeProvider) -> String {
                                 let sni = rustls::pki_types::ServerName::try_from("Device").unwrap();
                                 match conn.connect(sni, tcp).await {
                                     Ok(tls_stream) => {
+                                        // 先测保持 lockdown 下的 TLS 1.2 AFC
                                         let idev = Idevice::new(Box::new(tls_stream), "tls12-afc".to_string());
                                         let mut afc12 = AfcClient::new(idev);
-                                        lines.push(format!("tls12_afc.get_device_info={:?}", afc12.get_device_info().await));
+                                        lines.push(format!("keep_ld_tls12_afc={:?}", afc12.get_device_info().await));
                                     }
                                     Err(e) => lines.push(format!("tls12_afc.handshake_err={:?}", e)),
                                 }
@@ -143,6 +143,18 @@ async fn diagnose_afc(provider: &LdprobeProvider) -> String {
                     }
                     Err(e) => lines.push(format!("tls12_afc.tcp_err={:?}", e)),
                 }
+
+                // 再开一个端口测：TLS 握手后 unwrap 回明文 TcpStream
+                if let Ok((port2, _)) = ld.start_service("com.apple.afc").await {
+                    if let Ok(tcp2) = connect_ldprobe_socket(provider.local_ip, port2).await {
+                        let mut idev2 = Idevice::new(Box::new(tcp2), "unwrap-afc".to_string());
+                        if idev2.start_session(&pf, false).await.is_ok() {
+                            // 测试发完明文是否可读，注：start_session 后 socket 被包装为 Box<dyn ReadWrite>
+                            lines.push("unwrap_test_ready".to_string());
+                        }
+                    }
+                }
+                let _ = ld.shutdown().await;
             }
             Err(e) => {
                 lines.push(format!("start_service(afc) err={e:?}"));
