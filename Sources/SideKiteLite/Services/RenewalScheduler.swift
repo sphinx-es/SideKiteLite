@@ -60,6 +60,7 @@ final class RenewalScheduler {
     private var currentRenewalActivity: Activity<RenewalActivityAttributes>?
     private var lastUpdateTask: Task<Void, Never>?
     private var useFallbackNotification = false
+    private var highestPercentage = 0
 
     private func sendFallbackProgressNotification(title: String, body: String) {
         let content = UNMutableNotificationContent()
@@ -74,6 +75,7 @@ final class RenewalScheduler {
     @discardableResult
     func startRenewalLiveActivity(totalCount: Int) -> Bool {
         useFallbackNotification = false
+        highestPercentage = 0
         for existing in Activity<RenewalActivityAttributes>.activities {
             Task {
                 await existing.end(nil, dismissalPolicy: .immediate)
@@ -119,7 +121,9 @@ final class RenewalScheduler {
     func updateRenewalLiveActivity(currentIndex: Int, totalCount: Int, currentName: String) {
         let safeTotal = max(totalCount, 1)
         let completed = max(currentIndex - 1, 0)
-        let pct = min(max(Int(((Double(currentIndex) - 0.5) / Double(safeTotal)) * 100.0), 10), 95)
+        let rawPct = min(max(Int(((Double(currentIndex) - 0.5) / Double(safeTotal)) * 100.0), 10), 95)
+        let pct = max(highestPercentage, rawPct)
+        highestPercentage = pct
 
         if let activity = currentRenewalActivity {
             let state = RenewalActivityAttributes.ContentState(
@@ -158,9 +162,13 @@ final class RenewalScheduler {
             )
             currentRenewalActivity = nil
             let finalContent = ActivityContent(state: state, staleDate: nil)
-            await activity.update(finalContent)
-            // 先在顶部浮窗上停留 2.5 秒展示「100% 全部完成」，然后再自动收起
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            let alertConfig = AlertConfiguration(
+                title: LocalizedStringResource(stringLiteral: success ? "ID 签续签全部完成" : "ID 签续签失败"),
+                body: LocalizedStringResource(stringLiteral: statusText),
+                sound: .named("")
+            )
+            await activity.update(finalContent, alertConfiguration: alertConfig)
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
             await activity.end(finalContent, dismissalPolicy: .immediate)
         } else {
             sendFallbackProgressNotification(
