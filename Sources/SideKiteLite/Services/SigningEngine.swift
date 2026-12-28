@@ -9,6 +9,8 @@ final class AppStoreState: ObservableObject {
     @Published var profiles: [ProvisioningProfile] = []
     @Published var accounts: [AppleSigningAccount] = []
     @Published var signingState: SigningTaskState = .idle
+    @Published var batchRenewalStatus: String?
+    @Published var isBatchRenewing = false
     @Published var directPairingFileName: String?
     @Published var pairingFileName: String?
 
@@ -281,6 +283,72 @@ final class AppStoreState: ObservableObject {
         }
     }
 
+    func renewSingleApp(
+        _ app: ManagedApp,
+        onTwoFactorRequested: @escaping () -> Void
+    ) async {
+        if let certID = app.certificateID,
+           let profID = app.profileID,
+           let cert = certificates.first(where: { $0.id == certID }),
+           let prof = profiles.first(where: { $0.id == profID }) {
+            await signAndInstall(
+                app: app,
+                certificate: cert,
+                profile: prof,
+                options: SigningOptions()
+            )
+            return
+        }
+
+        guard let account = accounts.first else {
+            signingState = .failed("请先在「签名」页登录 Apple ID 账号")
+            batchRenewalStatus = "续签失败：未登录 Apple ID"
+            return
+        }
+
+        await signAndInstallWithAppleID(
+            app: app,
+            account: account,
+            options: SigningOptions(),
+            onTwoFactorRequested: onTwoFactorRequested
+        )
+    }
+
+    func renewAllApps(onTwoFactorRequested: @escaping () -> Void) async {
+        guard !isBatchRenewing else { return }
+        let signedApps = apps.filter { $0.lastSignedAt != nil }
+        let targets = signedApps.isEmpty ? apps : signedApps
+        guard !targets.isEmpty else {
+            batchRenewalStatus = "暂无可续签的应用"
+            return
+        }
+
+        isBatchRenewing = true
+        defer { isBatchRenewing = false }
+
+        var successCount = 0
+        var failMessages: [String] = []
+
+        for (index, app) in targets.enumerated() {
+            batchRenewalStatus = "正在续签 (\(index + 1)/\(targets.count))：\(app.displayName)..."
+            await renewSingleApp(app, onTwoFactorRequested: onTwoFactorRequested)
+            switch signingState {
+            case .completed:
+                successCount += 1
+            case .failed(let msg):
+                failMessages.append("\(app.displayName): \(msg)")
+            default:
+                break
+            }
+        }
+
+        if failMessages.isEmpty {
+            batchRenewalStatus = "全部续签完成：成功 \(successCount) 个应用"
+        } else {
+            batchRenewalStatus = "续签完成：成功 \(successCount) 个，失败 \(failMessages.count) 个（\(failMessages.first ?? "")）"
+        }
+    }
+
     func signAndInstall(
         app: ManagedApp,
         certificate: SigningCertificate,
@@ -338,6 +406,72 @@ final class AppStoreState: ObservableObject {
             signingState = .completed("已通过 P12 证书真签名并免 VPN 安装到设备")
         } catch {
             signingState = .failed(error.localizedDescription)
+        }
+    }
+
+    func renewSingleApp(
+        _ app: ManagedApp,
+        onTwoFactorRequested: @escaping () -> Void
+    ) async {
+        if let certID = app.certificateID,
+           let profID = app.profileID,
+           let cert = certificates.first(where: { $0.id == certID }),
+           let prof = profiles.first(where: { $0.id == profID }) {
+            await signAndInstall(
+                app: app,
+                certificate: cert,
+                profile: prof,
+                options: SigningOptions()
+            )
+            return
+        }
+
+        guard let account = accounts.first else {
+            signingState = .failed("请先在「签名」页登录 Apple ID 账号")
+            batchRenewalStatus = "续签失败：未登录 Apple ID"
+            return
+        }
+
+        await signAndInstallWithAppleID(
+            app: app,
+            account: account,
+            options: SigningOptions(),
+            onTwoFactorRequested: onTwoFactorRequested
+        )
+    }
+
+    func renewAllApps(onTwoFactorRequested: @escaping () -> Void) async {
+        guard !isBatchRenewing else { return }
+        let signedApps = apps.filter { $0.lastSignedAt != nil }
+        let targets = signedApps.isEmpty ? apps : signedApps
+        guard !targets.isEmpty else {
+            batchRenewalStatus = "暂无可续签的应用"
+            return
+        }
+
+        isBatchRenewing = true
+        defer { isBatchRenewing = false }
+
+        var successCount = 0
+        var failMessages: [String] = []
+
+        for (index, app) in targets.enumerated() {
+            batchRenewalStatus = "正在续签 (\(index + 1)/\(targets.count))：\(app.displayName)..."
+            await renewSingleApp(app, onTwoFactorRequested: onTwoFactorRequested)
+            switch signingState {
+            case .completed:
+                successCount += 1
+            case .failed(let msg):
+                failMessages.append("\(app.displayName): \(msg)")
+            default:
+                break
+            }
+        }
+
+        if failMessages.isEmpty {
+            batchRenewalStatus = "全部续签完成：成功 \(successCount) 个应用"
+        } else {
+            batchRenewalStatus = "续签完成：成功 \(successCount) 个，失败 \(failMessages.count) 个（\(failMessages.first ?? "")）"
         }
     }
 

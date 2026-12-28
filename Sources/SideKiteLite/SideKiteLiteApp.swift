@@ -6,15 +6,19 @@ struct SideKiteLiteApp: App {
 
     init() {
         RenewalScheduler.shared.requestNotificationPermission()
-        RenewalScheduler.shared.registerBackgroundTasks {
-            return true
-        }
+        RenewalScheduler.shared.scheduleNextRenewal(afterHours: 12)
     }
 
     var body: some Scene {
         WindowGroup {
             MainTabView()
                 .environmentObject(store)
+                .onAppear {
+                    RenewalScheduler.shared.registerBackgroundTasks {
+                        await store.renewAllApps(onTwoFactorRequested: {})
+                        return true
+                    }
+                }
                 .onOpenURL { url in
                     handleIncomingURL(url)
                 }
@@ -22,6 +26,15 @@ struct SideKiteLiteApp: App {
     }
 
     private func handleIncomingURL(_ url: URL) {
+        if url.scheme?.lowercased() == "sidekitelite" {
+            let action = (url.host ?? url.path).lowercased()
+            if action.contains("renew") {
+                Task {
+                    await store.renewAllApps(onTwoFactorRequested: {})
+                }
+            }
+            return
+        }
         if url.isFileURL {
             let ext = url.pathExtension.lowercased()
             if ext == "ipa" || ext == "tipa" {

@@ -7,6 +7,8 @@ struct AppsLibraryView: View {
     @State private var showImporter = false
     @State private var errorMessage: String?
     @State private var selectedAppForSigning: ManagedApp?
+    @State private var showRenew2FAAlert = false
+    @State private var renew2FACode = ""
 
     private let ipaTypes: [UTType] = [
         UTType(filenameExtension: "ipa") ?? .data,
@@ -23,6 +25,30 @@ struct AppsLibraryView: View {
             .navigationTitle("应用")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if !store.apps.isEmpty {
+                        Button {
+                            Task {
+                                await store.renewAllApps {
+                                    renew2FACode = ""
+                                    showRenew2FAAlert = true
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                if store.isBatchRenewing {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                } else {
+                                    Image(systemName: "arrow.clockwise")
+                                }
+                                Text(store.isBatchRenewing ? "续签中" : "全部续签")
+                            }
+                            .font(.subheadline.weight(.medium))
+                        }
+                        .disabled(store.isBatchRenewing)
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showImporter = true
@@ -55,6 +81,18 @@ struct AppsLibraryView: View {
             } message: {
                 Text(errorMessage ?? "")
             }
+            .alert("输入 Apple ID 双重认证码", isPresented: $showRenew2FAAlert) {
+                TextField("6 位验证码", text: $renew2FACode)
+                    .keyboardType(.numberPad)
+                Button("取消", role: .cancel) {
+                    AppleIDAuthService.shared.cancelTwoFactor()
+                }
+                Button("提交") {
+                    AppleIDAuthService.shared.submitTwoFactorCode(renew2FACode)
+                }
+            } message: {
+                Text("请输入受信任设备弹窗显示的 6 位验证码以继续续签")
+            }
         }
     }
 
@@ -76,6 +114,33 @@ struct AppsLibraryView: View {
             Spacer()
         } else {
             List {
+                if let status = store.batchRenewalStatus {
+                    Section {
+                        HStack(spacing: 10) {
+                            if store.isBatchRenewing {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
+                                    .foregroundStyle(.blue)
+                            }
+                            Text(status)
+                                .font(.footnote)
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            if !store.isBatchRenewing {
+                                Button {
+                                    store.batchRenewalStatus = nil
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+
                 ForEach(store.apps) { app in
                     HStack(spacing: 12) {
                         SideKiteIconBadge(systemName: "app.badge.checkmark", color: .indigo)
@@ -97,12 +162,45 @@ struct AppsLibraryView: View {
 
                         Spacer()
 
-                        Button(app.lastSignedAt == nil ? "签名" : "重签") {
-                            selectedAppForSigning = app
+                        if app.lastSignedAt != nil {
+                            HStack(spacing: 6) {
+                                Button("续签") {
+                                    Task {
+                                        store.batchRenewalStatus = "正在续签：\(app.displayName)..."
+                                        await store.renewSingleApp(app) {
+                                            renew2FACode = ""
+                                            showRenew2FAAlert = true
+                                        }
+                                        if case .completed(let msg) = store.signingState {
+                                            store.batchRenewalStatus = "\(app.displayName)：\(msg)"
+                                        } else if case .failed(let msg) = store.signingState {
+                                            store.batchRenewalStatus = "\(app.displayName) 续签失败：\(msg)"
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .buttonBorderShape(.capsule)
+                                .controlSize(.small)
+                                .disabled(store.isBatchRenewing)
+
+                                Button {
+                                    selectedAppForSigning = app
+                                } label: {
+                                    Image(systemName: "slider.horizontal.3")
+                                }
+                                .buttonStyle(.bordered)
+                                .buttonBorderShape(.capsule)
+                                .controlSize(.small)
+                                .disabled(store.isBatchRenewing)
+                            }
+                        } else {
+                            Button("签名") {
+                                selectedAppForSigning = app
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .buttonBorderShape(.capsule)
+                            .controlSize(.small)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.small)
                     }
                     .padding(.vertical, 4)
                 }

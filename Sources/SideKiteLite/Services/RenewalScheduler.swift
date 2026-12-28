@@ -46,7 +46,7 @@ final class RenewalScheduler {
 
         let content = UNMutableNotificationContent()
         content.title = "签名即将到期"
-        content.body = "\(app.displayName) 将在 24 小时内过期，请开启本地回环 VPN 进行续期。"
+        content.body = "\(app.displayName) 将在 24 小时内过期，请打开 SideKite Lite 点击全部续签。"
         content.sound = .default
 
         let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: triggerDate)
