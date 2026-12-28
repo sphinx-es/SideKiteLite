@@ -14,7 +14,13 @@ use isideload::sideload::sideloader::Sideloader;
 use isideload::util::storage::SideloadingStorage;
 use idevice::pairing_file::PairingFile;
 use idevice::provider::TcpProvider;
-use idevice::remote_pairing::{PairableHost, PairableHostInfo, RpPairingFile, RpPairingSocket};
+use idevice::remote_pairing::{
+    PairableHost, PairableHostInfo, RemotePairingClient, RpPairingFile, RpPairingSocket,
+    connect_tls_psk_tunnel_native,
+};
+use idevice::rsd::RsdHandshake;
+use idevice::tcp;
+use isideload::sideload::install::install_app_rsd;
 use rootcause::prelude::*;
 
 pub type TwoFactorFn = extern "C" fn(ctx: *mut c_void) -> *const c_char;
@@ -195,6 +201,8 @@ pub extern "C" fn sidekite_iloader_install_ipa(
     storage_dir: *const c_char,
     ipa_path: *const c_char,
     pairing_path: *const c_char,
+    rp_host: *const c_char,
+    rp_port: u16,
     two_factor_cb: TwoFactorFn,
     two_factor_ctx: *mut c_void,
     out_error: *mut *mut c_char,
@@ -210,6 +218,11 @@ pub extern "C" fn sidekite_iloader_install_ipa(
     let dir_str = unsafe { CStr::from_ptr(storage_dir) }.to_string_lossy().into_owned();
     let ipa_str = unsafe { CStr::from_ptr(ipa_path) }.to_string_lossy().into_owned();
     let pair_str = unsafe { CStr::from_ptr(pairing_path) }.to_string_lossy().into_owned();
+    let rp_host_str = if rp_host.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(rp_host) }.to_string_lossy().into_owned()
+    };
     let ctx_addr = two_factor_ctx as usize;
 
     let guarded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<(), String> {
@@ -271,6 +284,7 @@ pub extern "C" fn sidekite_iloader_install_ipa(
             );
 
             let Some(pairing_file) = legacy_pairing else {
+                let mut rpf = rp_pairing.expect("rp_pairing checked above");
                 let udid_path = PathBuf::from(&pair_str).with_extension("udid");
                 let udid = fs::read_to_string(&udid_path).ok().map(|s| s.trim().to_string());
                 let (signed_path, _) = sideloader
@@ -283,10 +297,56 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                     )
                     .await
                     .map_err(|e| format!("Apple ID 签名失败: {e}"))?;
-                return Err(format!(
-                    "已使用 Apple ID 完成签名（产物位于 {}），但当前 iOS 27 本机配对生成的是 RpPairingFile，暂无法通过旧版 62078 端口安装；请切到「LiveContainer 容器」直接运行。",
-                    signed_path.display()
-                ));
+
+                if rp_host_str.is_empty() || rp_port == 0 {
+                    return Err(format!(
+                        "已使用 Apple ID 完成签名（{}），但未发现本机 _remotepairing._tcp 服务；请确认已开启 LocalDevVPN 与本地网络权限后重试。",
+                        signed_path.display()
+                    ));
+                }
+
+                let addr = format!("{rp_host_str}:{rp_port}");
+                let stream = tokio::net::TcpStream::connect(&addr)
+                    .await
+                    .map_err(|e| format!("连接 RemotePairing ({addr}) 失败: {e}"))?;
+                let conn = RpPairingSocket::new_host(stream);
+                let mut rpc = RemotePairingClient::new(conn, "SideKiteLite");
+                rpc.connect(&mut rpf, async || "000000".to_string())
+                    .await
+                    .map_err(|e| format!("RemotePairing 验证失败: {e}"))?;
+
+                let tunnel_port = rpc
+                    .create_tcp_listener()
+                    .await
+                    .map_err(|e| format!("创建远程隧道端口失败: {e}"))?;
+                let tunnel_addr = format!("{rp_host_str}:{tunnel_port}");
+                let tunnel_stream = tokio::net::TcpStream::connect(&tunnel_addr)
+                    .await
+                    .map_err(|e| format!("连接隧道端口 ({tunnel_addr}) 失败: {e}"))?;
+
+                let tunnel = connect_tls_psk_tunnel_native(tunnel_stream, rpc.encryption_key())
+                    .await
+                    .map_err(|e| format!("TLS-PSK 隧道握手失败: {e}"))?;
+
+                let client_ip: std::net::IpAddr = tunnel.info.client_address.parse().map_err(|e| format!("{e}"))?;
+                let server_ip: std::net::IpAddr = tunnel.info.server_address.parse().map_err(|e| format!("{e}"))?;
+                let rsd_port = tunnel.info.server_rsd_port;
+
+                let adapter = tcp::adapter::Adapter::new(Box::new(tunnel.into_inner()), client_ip, server_ip);
+                let mut handle = adapter.to_async_handle();
+                let rsd_stream = handle
+                    .connect(rsd_port)
+                    .await
+                    .map_err(|e| format!("连接 RSD 端口失败: {e}"))?;
+                let mut handshake = RsdHandshake::new(rsd_stream)
+                    .await
+                    .map_err(|e| format!("RSD 握手失败: {e}"))?;
+
+                install_app_rsd(&mut handle, &mut handshake, &signed_path, |_| {})
+                    .await
+                    .map_err(|e| format!("RSD 安装失败: {e}"))?;
+
+                return Ok(());
             };
 
             let candidates = [

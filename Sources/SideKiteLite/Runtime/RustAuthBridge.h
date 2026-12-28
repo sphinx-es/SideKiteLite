@@ -30,6 +30,8 @@ bool sidekite_iloader_install_ipa(
     const char * _Nonnull storage_dir,
     const char * _Nonnull ipa_path,
     const char * _Nonnull pairing_path,
+    const char * _Nullable rp_host,
+    uint16_t rp_port,
     SideKiteTwoFactorFn _Nonnull two_factor_cb,
     void * _Nullable two_factor_ctx,
     char * _Nullable * _Nullable out_error

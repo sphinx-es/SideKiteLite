@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Security
 
 enum AppleAuthError: LocalizedError {
@@ -137,7 +138,57 @@ final class AppleIDAuthService {
         )
     }
 
-    /// 使用 iloader (isideload) + 配对文件通过 LocalDevVPN (10.7.0.1) 真签名并安装 IPA
+    /// 探测本机 _remotepairing._tcp 服务并解析出 (host, port)
+    private func resolveRemotePairingEndpoint() async -> (String, UInt16) {
+        await withCheckedContinuation { continuation in
+            let lock = NSLock()
+            var finished = false
+            let browser = NWBrowser(for: .bonjour(type: "_remotepairing._tcp", domain: nil), using: .tcp)
+            var activeConn: NWConnection?
+
+            func finish(_ host: String, _ port: UInt16) {
+                lock.lock()
+                defer { lock.unlock() }
+                guard !finished else { return }
+                finished = true
+                activeConn?.cancel()
+                browser.cancel()
+                continuation.resume(returning: (host, port))
+            }
+
+            browser.browseResultsChangedHandler = { results, _ in
+                guard let first = results.first else { return }
+                let conn = NWConnection(to: first.endpoint, using: .tcp)
+                activeConn = conn
+                conn.stateUpdateHandler = { state in
+                    if case .ready = state,
+                       case let .hostPort(host, port) = conn.currentPath?.remoteEndpoint {
+                        let rawHost: String
+                        switch host {
+                        case .ipv4(let v4):
+                            rawHost = v4.debugDescription.components(separatedBy: "%").first ?? "127.0.0.1"
+                        case .ipv6(let v6):
+                            let clean = v6.debugDescription.components(separatedBy: "%").first ?? "::1"
+                            rawHost = "[\(clean)]"
+                        case .name(let name, _):
+                            rawHost = name
+                        @unknown default:
+                            rawHost = "127.0.0.1"
+                        }
+                        finish(rawHost, port.rawValue)
+                    }
+                }
+                conn.start(queue: .global(qos: .userInitiated))
+            }
+
+            browser.start(queue: .global(qos: .userInitiated))
+            DispatchQueue.global().asyncAfter(deadline: .now() + 3.5) {
+                finish("", 0)
+            }
+        }
+    }
+
+    /// 使用 iloader (isideload) + 配对文件通过 LocalDevVPN / RemotePairing 真签名并安装 IPA
     func installIPA(
         ipaPath: String,
         pairingPath: String,
@@ -149,6 +200,7 @@ final class AppleIDAuthService {
             throw AppleAuthError.rustLoginFailed("未在 Keychain 找到 \(account.appleID) 的密码，请先重新登录 Apple ID")
         }
 
+        let (rpHost, rpPort) = await resolveRemotePairingEndpoint()
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let storageDir = docs.appendingPathComponent("iloader_auth_storage", isDirectory: true).path
         let context = TwoFactorBridgeContext(onRequestCode: onTwoFactorRequested)
@@ -165,17 +217,21 @@ final class AppleIDAuthService {
                             storageDir.withCString { dirC in
                                 ipaPath.withCString { ipaC in
                                     pairingPath.withCString { pairC in
-                                        sidekite_iloader_install_ipa(
-                                            emailC,
-                                            passC,
-                                            aniC,
-                                            dirC,
-                                            ipaC,
-                                            pairC,
-                                            rustTwoFactorCallback,
-                                            ctxPtr,
-                                            &errPtr
-                                        )
+                                        rpHost.withCString { rpHostC in
+                                            sidekite_iloader_install_ipa(
+                                                emailC,
+                                                passC,
+                                                aniC,
+                                                dirC,
+                                                ipaC,
+                                                pairC,
+                                                rpHostC,
+                                                rpPort,
+                                                rustTwoFactorCallback,
+                                                ctxPtr,
+                                                &errPtr
+                                            )
+                                        }
                                     }
                                 }
                             }
