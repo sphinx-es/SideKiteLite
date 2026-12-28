@@ -309,6 +309,30 @@ final class AppStoreState: ObservableObject {
             return
         }
 
+        let directPairingURL = documentsDir.appendingPathComponent("direct_pairing.mobiledevicepairing")
+        if fileManager.fileExists(atPath: directPairingURL.path) {
+            signingState = .signing
+            do {
+                _ = try await AppleIDAuthService.shared.batchRenewProfiles(
+                    account: account,
+                    pairingPath: directPairingURL.path,
+                    bundleIDs: [app.bundleID],
+                    onTwoFactorRequested: onTwoFactorRequested
+                )
+                if let idx = apps.firstIndex(where: { $0.id == app.id }) {
+                    apps[idx].lastSignedAt = Date()
+                    apps[idx].expiresAt = Calendar.current.date(byAdding: .day, value: 7, to: Date())
+                    RenewalScheduler.shared.scheduleExpirationAlert(for: apps[idx])
+                }
+                saveState()
+                signingState = .completed("已通过 misagent 极速续签 7 天")
+                return
+            } catch {
+                signingState = .failed(error.localizedDescription)
+                return
+            }
+        }
+
         await signAndInstallWithAppleID(
             app: app,
             account: account,
@@ -357,44 +381,49 @@ final class AppStoreState: ObservableObject {
 
     func renewAllApps(onTwoFactorRequested: @escaping () -> Void) async {
         guard !isBatchRenewing else { return }
-        let signedApps = apps.filter { $0.lastSignedAt != nil }
-        let targets = signedApps.isEmpty ? apps : signedApps
+        guard let account = accounts.first else {
+            batchRenewalStatus = "续签失败：请先在「签名」页登录 Apple ID"
+            return
+        }
+        let directPairingURL = documentsDir.appendingPathComponent("direct_pairing.mobiledevicepairing")
+        guard fileManager.fileExists(atPath: directPairingURL.path) else {
+            batchRenewalStatus = "续签失败：请先在「工具」页导入免 VPN 直连配对文件"
+            return
+        }
 
         isBatchRenewing = true
         defer { isBatchRenewing = false }
 
-        var successCount = 0
-        var failMessages: [String] = []
+        let signedApps = apps.filter { $0.lastSignedAt != nil && $0.certificateID == nil }
+        let targets = signedApps.isEmpty ? apps.filter { $0.certificateID == nil } : signedApps
+        let selfBundleID = Bundle.main.bundleIdentifier ?? "com.zhosix.sidekite.lite"
 
-        for (index, app) in targets.enumerated() {
-            batchRenewalStatus = "正在续签 (\(index + 1)/\(targets.count + 1))：\(app.displayName)..."
-            await renewSingleApp(app, onTwoFactorRequested: onTwoFactorRequested)
-            switch signingState {
-            case .completed:
-                successCount += 1
-            case .failed(let msg):
-                failMessages.append("\(app.displayName): \(msg)")
-            default:
-                break
+        var bundleIDs = targets.map { $0.bundleID }
+        if !bundleIDs.contains(selfBundleID) {
+            bundleIDs.append(selfBundleID)
+        }
+
+        batchRenewalStatus = "正在单次登录并极速续签 \(bundleIDs.count) 个应用..."
+        do {
+            let renewedCount = try await AppleIDAuthService.shared.batchRenewProfiles(
+                account: account,
+                pairingPath: directPairingURL.path,
+                bundleIDs: bundleIDs,
+                onTwoFactorRequested: onTwoFactorRequested
+            )
+            for app in targets {
+                if let idx = apps.firstIndex(where: { $0.id == app.id }) {
+                    apps[idx].lastSignedAt = Date()
+                    apps[idx].expiresAt = Calendar.current.date(byAdding: .day, value: 7, to: Date())
+                    RenewalScheduler.shared.scheduleExpirationAlert(for: apps[idx])
+                }
             }
-        }
-
-        // 最后执行自身续签（覆盖安装自身时系统可能会重启当前 App）
-        batchRenewalStatus = "正在为 SideKite Lite 自身续签..."
-        await renewSelf(onTwoFactorRequested: onTwoFactorRequested)
-        switch signingState {
-        case .completed:
-            successCount += 1
-        case .failed(let msg):
-            failMessages.append("SideKite Lite: \(msg)")
-        default:
-            break
-        }
-
-        if failMessages.isEmpty {
-            batchRenewalStatus = "全部续签完成（含自身）：成功 \(successCount) 个"
-        } else {
-            batchRenewalStatus = "续签完成：成功 \(successCount) 个，失败 \(failMessages.count) 个（\(failMessages.first ?? "")）"
+            saveState()
+            signingState = .completed("全部续签完成（共 \(renewedCount) 个）")
+            batchRenewalStatus = "全部续签完成：共 \(renewedCount) 个应用（含自身，无需退出）"
+        } catch {
+            signingState = .failed(error.localizedDescription)
+            batchRenewalStatus = "批量续签失败：\(error.localizedDescription)"
         }
     }
 

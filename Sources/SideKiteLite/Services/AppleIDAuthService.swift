@@ -375,6 +375,68 @@ final class AppleIDAuthService {
         }
     }
 
+    /// 单次登录复用 DeveloperSession + HeartbeatClient + MisagentClient 批量极速续签（仅更新描述文件，几秒完成且不退出）
+    func batchRenewProfiles(
+        account: AppleSigningAccount,
+        pairingPath: String,
+        bundleIDs: [String],
+        onTwoFactorRequested: @escaping () -> Void
+    ) async throws -> Int {
+        let password = loadPasswordFromKeychain(account: account.appleID) ?? ""
+        guard !password.isEmpty else {
+            throw AppleAuthError.rustLoginFailed("未在 Keychain 找到 \(account.appleID) 的密码，请先重新登录 Apple ID")
+        }
+
+        let jsonData = try JSONSerialization.data(withJSONObject: bundleIDs)
+        let jsonString = String(data: jsonData, encoding: .utf8) ?? "[]"
+
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let storageDir = docs.appendingPathComponent("iloader_auth_storage", isDirectory: true).path
+        let context = TwoFactorBridgeContext(onRequestCode: onTwoFactorRequested)
+        self.active2FAContext = context
+
+        return try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let ctxPtr = Unmanaged.passUnretained(context).toOpaque()
+                var errPtr: UnsafeMutablePointer<CChar>?
+
+                let outPtr = account.appleID.withCString { emailC in
+                    password.withCString { passC in
+                        account.anisetteServerURL.withCString { aniC in
+                            storageDir.withCString { dirC in
+                                pairingPath.withCString { pairC in
+                                    jsonString.withCString { jsonC in
+                                        sidekite_batch_renew_profiles(
+                                            emailC,
+                                            passC,
+                                            aniC,
+                                            dirC,
+                                            pairC,
+                                            jsonC,
+                                            rustTwoFactorCallback,
+                                            ctxPtr,
+                                            &errPtr
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if let outPtr {
+                    let str = String(cString: outPtr)
+                    sidekite_free_cstr(outPtr)
+                    continuation.resume(returning: Int(str) ?? bundleIDs.count)
+                } else {
+                    let errStr = errPtr.map { String(cString: $0) } ?? "批量续签失败"
+                    if let errPtr { sidekite_free_cstr(errPtr) }
+                    continuation.resume(throwing: AppleAuthError.rustLoginFailed(errStr))
+                }
+            }
+        }
+    }
+
     /// 仅通过 com.apple.misagent 更新自身最新 7 天描述文件（无需覆盖二进制，不退出本应用）
     func renewSelfProfile(
         account: AppleSigningAccount,
