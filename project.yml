@@ -25,6 +25,7 @@ targets:
       path: Config/SideKiteLite.entitlements
     settings:
       base:
+        PRODUCT_NAME: SideKiteLite
         PRODUCT_BUNDLE_IDENTIFIER: com.zhosix.sidekite.lite
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Config/Info.plist
@@ -47,6 +48,7 @@ targets:
       path: Extensions/ShareImport/ShareImport.entitlements
     settings:
       base:
+        PRODUCT_NAME: SideKiteLite
         PRODUCT_BUNDLE_IDENTIFIER: com.zhosix.sidekite.lite.share
 
   SideKiteRenewalControl:
@@ -60,4 +62,5 @@ targets:
       path: Extensions/RenewalControl/RenewalControl.entitlements
     settings:
       base:
+        PRODUCT_NAME: SideKiteLite
         PRODUCT_BUNDLE_IDENTIFIER: com.zhosix.sidekite.lite.renewal
