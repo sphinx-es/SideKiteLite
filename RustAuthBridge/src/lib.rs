@@ -16,8 +16,14 @@ use isideload::sideload::builder::{ExtensionsBehavior, ExtensionsBehaviorSelecti
 use isideload::sideload::cert_identity::CertificateIdentity;
 use isideload::sideload::sideloader::Sideloader;
 use isideload::util::storage::SideloadingStorage;
-use idevice::{Idevice, IdeviceError, IdeviceService};
+use idevice::{Idevice, IdeviceError, IdeviceService, RsdService};
+use idevice::core_device_proxy::CoreDeviceProxy;
+use idevice::debug_proxy::{DebugProxyClient, DebugserverCommand};
+use idevice::dvt::process_control::ProcessControlClient;
+use idevice::dvt::remote_server::RemoteServerClient;
 use idevice::heartbeat::HeartbeatClient;
+use idevice::lockdown::LockdownClient;
+use idevice::mobile_image_mounter::ImageMounter;
 use idevice::pairing_file::PairingFile;
 use idevice::provider::{IdeviceProvider, TcpProvider};
 use idevice::remote_pairing::{
@@ -1611,6 +1617,300 @@ pub extern "C" fn sidekite_start_self_pairing(
                 unsafe { *out_error = to_cstring_ptr("Rust 自配对过程发生内部异常"); }
             }
             false
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sidekite_check_ddi_mounted(
+    pairing_path: *const c_char,
+    out_error: *mut *mut c_char,
+) -> bool {
+    let pair_str = unsafe { CStr::from_ptr(pairing_path) }.to_string_lossy().into_owned();
+
+    let guarded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<bool, String> {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let pairing_bytes = fs::read(&pair_str).map_err(|e| format!("读取配对文件失败: {e}"))?;
+        let pairing_file = PairingFile::from_bytes(&pairing_bytes)
+            .map_err(|e| format!("仅支持经典配对文件 (.plist / .mobiledevicepairing): {e}"))?;
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| format!("Tokio init failed: {e}"))?;
+
+        rt.block_on(async move {
+            let ldprobe_ips = enumerate_ldprobe_ipv4s();
+            let mut chosen_ip = None;
+            let mut probe_errs = Vec::new();
+            for (iface, ip) in &ldprobe_ips {
+                match connect_ldprobe_socket(*ip, 62078).await {
+                    Ok(_) => {
+                        chosen_ip = Some(*ip);
+                        break;
+                    }
+                    Err(e) => probe_errs.push(format!("ldprobe({iface}:{ip}:62078): {e}")),
+                }
+            }
+            let ip = chosen_ip.ok_or_else(|| {
+                format!(
+                    "无法直连本机 lockdownd 端口 62078（{}）。请开启 Wi-Fi 或个人热点。",
+                    probe_errs.join("; ")
+                )
+            })?;
+
+            let provider = LdprobeProvider {
+                local_ip: ip,
+                pairing_file,
+                label: "SideKiteLite-DDI".to_string(),
+            };
+
+            let mut mounter = ImageMounter::connect(&provider)
+                .await
+                .map_err(|e| format!("连接 mobile_image_mounter 失败: {e}"))?;
+            let devices = mounter
+                .copy_devices()
+                .await
+                .map_err(|e| format!("查询已挂载 DDI 镜像失败: {e}"))?;
+            Ok(!devices.is_empty())
+        })
+    }));
+
+    match guarded {
+        Ok(Ok(mounted)) => mounted,
+        Ok(Err(err_str)) => {
+            if !out_error.is_null() {
+                unsafe { *out_error = to_cstring_ptr(&err_str); }
+            }
+            false
+        }
+        Err(_) => {
+            if !out_error.is_null() {
+                unsafe { *out_error = to_cstring_ptr("检查 DDI 挂载状态时发生内部异常"); }
+            }
+            false
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sidekite_enable_jit(
+    pairing_path: *const c_char,
+    bundle_id: *const c_char,
+    ddi_dir: *const c_char,
+    out_error: *mut *mut c_char,
+) -> *mut c_char {
+    let pair_str = unsafe { CStr::from_ptr(pairing_path) }.to_string_lossy().into_owned();
+    let bid_str = unsafe { CStr::from_ptr(bundle_id) }.to_string_lossy().trim().to_string();
+    let ddi_dir_opt = if ddi_dir.is_null() {
+        None
+    } else {
+        let s = unsafe { CStr::from_ptr(ddi_dir) }.to_string_lossy().trim().to_string();
+        if s.is_empty() { None } else { Some(PathBuf::from(s)) }
+    };
+
+    let guarded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<String, String> {
+        if bid_str.is_empty() {
+            return Err("目标 Bundle ID 不能为空".to_string());
+        }
+
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let pairing_bytes = fs::read(&pair_str).map_err(|e| format!("读取配对文件失败: {e}"))?;
+        let pairing_file = PairingFile::from_bytes(&pairing_bytes)
+            .map_err(|e| format!("仅支持经典配对文件 (.plist / .mobiledevicepairing): {e}"))?;
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| format!("Tokio init failed: {e}"))?;
+
+        rt.block_on(async move {
+            let ldprobe_ips = enumerate_ldprobe_ipv4s();
+            let mut chosen_ip = None;
+            let mut probe_errs = Vec::new();
+            for (iface, ip) in &ldprobe_ips {
+                match connect_ldprobe_socket(*ip, 62078).await {
+                    Ok(_) => {
+                        chosen_ip = Some(*ip);
+                        break;
+                    }
+                    Err(e) => probe_errs.push(format!("ldprobe({iface}:{ip}:62078): {e}")),
+                }
+            }
+            let ip = chosen_ip.ok_or_else(|| {
+                format!(
+                    "无法直连本机 lockdownd 端口 62078（{}）。请开启 Wi-Fi 或个人热点。",
+                    probe_errs.join("; ")
+                )
+            })?;
+
+            let provider = LdprobeProvider {
+                local_ip: ip,
+                pairing_file: pairing_file.clone(),
+                label: "SideKiteLite-JIT".to_string(),
+            };
+
+            let initial_hb = HeartbeatClient::connect(&provider).await.ok();
+            let hb_task = {
+                let hb_ip = ip;
+                let hb_pf = pairing_file.clone();
+                tokio::spawn(async move {
+                    let hb_provider = LdprobeProvider {
+                        local_ip: hb_ip,
+                        pairing_file: hb_pf,
+                        label: "SideKiteLite-JIT-HB".to_string(),
+                    };
+                    let mut current_hb = initial_hb;
+                    loop {
+                        if current_hb.is_none() {
+                            current_hb = HeartbeatClient::connect(&hb_provider).await.ok();
+                        }
+                        if let Some(ref mut hb) = current_hb {
+                            let mut interval = 30u64;
+                            loop {
+                                match hb.get_marco(interval).await {
+                                    Ok(next) => {
+                                        interval = next.saturating_add(15).max(30);
+                                        if hb.send_polo().await.is_err() {
+                                            break;
+                                        }
+                                    }
+                                    Err(_) => break,
+                                }
+                            }
+                            current_hb = None;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    }
+                })
+            };
+
+            let result: Result<String, String> = async {
+                // 1. 检查并按需挂载 DDI (Personalized Developer Disk Image)
+                let mut mounter = ImageMounter::connect(&provider)
+                    .await
+                    .map_err(|e| format!("连接 mobile_image_mounter 失败: {e}"))?;
+                let mounted = mounter
+                    .copy_devices()
+                    .await
+                    .map(|d| !d.is_empty())
+                    .unwrap_or(false);
+
+                let mut ddi_note = "DDI 已挂载";
+                if !mounted {
+                    if let Some(dir) = ddi_dir_opt {
+                        let dmg_path = dir.join("Image.dmg");
+                        let manifest_path = dir.join("BuildManifest.plist");
+                        let tc_path = dir.join("Image.dmg.trustcache");
+                        if dmg_path.exists() && manifest_path.exists() && tc_path.exists() {
+                            let image = fs::read(&dmg_path).map_err(|e| format!("读取 Image.dmg 失败: {e}"))?;
+                            let build_manifest = fs::read(&manifest_path).map_err(|e| format!("读取 BuildManifest.plist 失败: {e}"))?;
+                            let trust_cache = fs::read(&tc_path).map_err(|e| format!("读取 Image.dmg.trustcache 失败: {e}"))?;
+
+                            let mut lockdown = LockdownClient::connect(&provider)
+                                .await
+                                .map_err(|e| format!("连接 lockdown 获取 ChipID 失败: {e}"))?;
+                            let chip_val = match lockdown.get_value(Some("UniqueChipID"), None).await {
+                                Ok(v) => v,
+                                Err(_) => {
+                                    lockdown
+                                        .start_session(&pairing_file)
+                                        .await
+                                        .map_err(|e| format!("Lockdown 会话握手失败: {e}"))?;
+                                    lockdown
+                                        .get_value(Some("UniqueChipID"), None)
+                                        .await
+                                        .map_err(|e| format!("读取 UniqueChipID 失败: {e}"))?
+                                }
+                            };
+                            let unique_chip_id = chip_val
+                                .as_unsigned_integer()
+                                .ok_or_else(|| "UniqueChipID 格式无效".to_string())?;
+
+                            mounter
+                                .mount_personalized(&provider, image, trust_cache, &build_manifest, None, unique_chip_id)
+                                .await
+                                .map_err(|e| format!("挂载 Personalized DDI 失败: {e}"))?;
+                            ddi_note = "已自动挂载 DDI";
+                        } else {
+                            return Err("设备尚未挂载开发者镜像 (DDI)。请在「加速」页导入 Image.dmg / BuildManifest.plist / Image.dmg.trustcache，或先用电脑/StikDebug 挂载一次后再试。".to_string());
+                        }
+                    } else {
+                        return Err("设备尚未挂载开发者镜像 (DDI)。请导入 DDI 文件或先用 StikDebug 挂载一次后再试。".to_string());
+                    }
+                }
+
+                // 2. 通过 CoreDeviceProxy 建立免 VPN 软件隧道并完成 RSD 握手
+                let proxy = CoreDeviceProxy::connect(&provider)
+                    .await
+                    .map_err(|e| format!("连接 CoreDeviceProxy 失败（请确认已开启开发者模式且 Wi-Fi/热点已连接）: {e}"))?;
+                let rsd_port = proxy.tunnel_info().server_rsd_port;
+                let adapter = proxy
+                    .create_software_tunnel()
+                    .map_err(|e| format!("创建本地软件隧道失败: {e}"))?;
+                let mut adapter = adapter.to_async_handle();
+                let stream = adapter
+                    .connect(rsd_port)
+                    .await
+                    .map_err(|e| format!("连接 RSD 端口 {rsd_port} 失败: {e}"))?;
+                let mut handshake = RsdHandshake::new(stream)
+                    .await
+                    .map_err(|e| format!("RSD 握手失败: {e}"))?;
+
+                // 3. 通过 DVT ProcessControl 以挂起模式启动目标应用并解除内存限制
+                let mut rs_client = RemoteServerClient::connect_rsd(&mut adapter, &mut handshake)
+                    .await
+                    .map_err(|e| format!("连接 RemoteServer 失败（请确认 DDI 已成功挂载）: {e}"))?;
+                rs_client
+                    .read_message(0)
+                    .await
+                    .map_err(|e| format!("读取 RemoteServer 握手响应失败: {e}"))?;
+                let mut pc_client = ProcessControlClient::new(&mut rs_client)
+                    .await
+                    .map_err(|e| format!("初始化 ProcessControl 失败: {e}"))?;
+
+                let pid = pc_client
+                    .launch_app(&bid_str, None, None, true, false)
+                    .await
+                    .map_err(|e| format!("启动应用 {bid_str} 失败: {e}"))?;
+                let mem_disabled = pc_client.disable_memory_limit(pid).await.is_ok();
+
+                // 4. 通过 DebugProxy 发送 vAttach + Detach 激活 JIT (CS_DEBUGGED) 并恢复运行
+                let mut dp = DebugProxyClient::connect_rsd(&mut adapter, &mut handshake)
+                    .await
+                    .map_err(|e| format!("连接 DebugProxy 失败: {e}"))?;
+                let _ = dp
+                    .send_command(DebugserverCommand::new(format!("vAttach;{pid:x}"), vec![]))
+                    .await
+                    .map_err(|e| format!("附加调试器 vAttach 失败: {e}"))?;
+                let _ = dp
+                    .send_command(DebugserverCommand::new("D".to_string(), vec![]))
+                    .await
+                    .map_err(|e| format!("分离调试器 Detach 失败: {e}"))?;
+
+                let mem_note = if mem_disabled { "已解除内存限制" } else { "常规内存" };
+                Ok(format!("已为 {bid_str} 开启 JIT（PID: {pid}，{ddi_note}，{mem_note}）"))
+            }
+            .await;
+
+            hb_task.abort();
+            result
+        })
+    }));
+
+    match guarded {
+        Ok(Ok(msg)) => to_cstring_ptr(&msg),
+        Ok(Err(err_str)) => {
+            if !out_error.is_null() {
+                unsafe { *out_error = to_cstring_ptr(&err_str); }
+            }
+            std::ptr::null_mut()
+        }
+        Err(_) => {
+            if !out_error.is_null() {
+                unsafe { *out_error = to_cstring_ptr("JIT 调试过程发生内部异常"); }
+            }
+            std::ptr::null_mut()
         }
     }
 }

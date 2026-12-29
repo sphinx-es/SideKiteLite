@@ -30,7 +30,7 @@ enum MainTab: Int, CaseIterable {
         case .apps: return "应用"
         case .signing: return "签名"
         case .tools: return "工具"
-        case .settings: return "设置"
+        case .settings: return "加速"
         }
     }
 
@@ -39,7 +39,7 @@ enum MainTab: Int, CaseIterable {
         case .apps: return "square.grid.2x2.fill"
         case .signing: return "signature"
         case .tools: return "wrench.and.screwdriver.fill"
-        case .settings: return "gearshape.fill"
+        case .settings: return "bolt.fill"
         }
     }
 }

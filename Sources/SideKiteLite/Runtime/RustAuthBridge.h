@@ -100,6 +100,18 @@ bool sidekite_start_self_pairing(
     char * _Nullable * _Nullable out_error
 );
 
+bool sidekite_check_ddi_mounted(
+    const char * _Nonnull pairing_path,
+    char * _Nullable * _Nullable out_error
+);
+
+char * _Nullable sidekite_enable_jit(
+    const char * _Nonnull pairing_path,
+    const char * _Nonnull bundle_id,
+    const char * _Nullable ddi_dir,
+    char * _Nullable * _Nullable out_error
+);
+
 void sidekite_free_cstr(char * _Nullable ptr);
 
 #ifdef __cplusplus

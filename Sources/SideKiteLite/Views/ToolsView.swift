@@ -14,7 +14,6 @@ struct ToolsView: View {
     @StateObject private var selfPairing = SelfPairingManager()
     @State private var activePairingImporter: PairingImportTarget?
     @State private var pairingErrorMessage: String?
-    @State private var selectedJITBundleID = ""
 
     var body: some View {
         NavigationStack {
@@ -144,51 +143,6 @@ struct ToolsView: View {
                     Text("本地回环配对")
                 } footer: {
                     Text("用于 RemotePairing / 本机自我配对文件。若同时导入了「免 VPN 直连配对文件」，签名安装时将优先使用免 VPN 直连通道。")
-                }
-
-                Section("JIT 调试") {
-                    HStack(spacing: 12) {
-                        SideKiteIconBadge(systemName: "bolt.fill", color: .orange)
-                        TextField("输入目标 Bundle ID", text: $selectedJITBundleID)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        Button("激活") {
-                            Task {
-                                await store.jitManager.enableJIT(
-                                    for: selectedJITBundleID
-                                )
-                            }
-                        }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.small)
-                        .disabled(selectedJITBundleID.isEmpty)
-                    }
-
-                    Button {
-                        if store.jitManager.isSearching {
-                            store.jitManager.stopDiscovery()
-                        } else {
-                            store.jitManager.startDiscovery()
-                        }
-                    } label: {
-                        HStack(spacing: 12) {
-                            SideKiteIconBadge(systemName: "dot.radiowaves.left.and.right", color: .purple)
-                            Text(store.jitManager.isSearching ? "停止扫描本地设备" : "扫描 _remotepairing._tcp")
-                                .foregroundStyle(.primary)
-                        }
-                    }
-
-                    if !store.jitManager.lastJITMessage.isEmpty && store.jitManager.lastJITMessage != "未激活" {
-                        Text(store.jitManager.lastJITMessage)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    ForEach(store.jitManager.discoveredHosts, id: \.self) { host in
-                        Label(host, systemImage: "iphone")
-                            .font(.caption)
-                    }
                 }
             }
             .listStyle(.insetGrouped)
