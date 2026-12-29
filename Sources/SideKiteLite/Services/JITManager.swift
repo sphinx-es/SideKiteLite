@@ -128,7 +128,7 @@ final class JITManager: ObservableObject {
     func checkDDIMounted(pairingPath: String) async -> Bool {
         guard FileManager.default.fileExists(atPath: pairingPath) else {
             ddiMounted = nil
-            lastJITMessage = "请先在「工具」页导入免 VPN 直连配对文件"
+            lastJITMessage = "请先在「配对」页导入免 VPN 直连配对文件"
             lastJITSuccess = false
             return false
         }
@@ -211,7 +211,7 @@ final class JITManager: ObservableObject {
             return false
         }
         guard FileManager.default.fileExists(atPath: pairingPath) else {
-            lastJITMessage = "请先在「工具」页导入免 VPN 直连配对文件"
+            lastJITMessage = "请先在「配对」页导入免 VPN 直连配对文件"
             lastJITSuccess = false
             return false
         }

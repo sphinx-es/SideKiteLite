@@ -28,8 +28,8 @@ enum MainTab: Int, CaseIterable {
     var title: String {
         switch self {
         case .apps: return "应用"
-        case .signing: return "签名"
-        case .tools: return "工具"
+        case .signing: return "账号"
+        case .tools: return "配对"
         case .settings: return "加速"
         }
     }

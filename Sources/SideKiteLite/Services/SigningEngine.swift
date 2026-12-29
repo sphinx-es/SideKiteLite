@@ -259,7 +259,7 @@ final class AppStoreState: ObservableObject {
         } else if fileManager.fileExists(atPath: loopbackPairingURL.path) {
             pairingURL = loopbackPairingURL
         } else {
-            signingState = .failed("请先在「工具」页导入免 VPN 直连配对文件或本地回环配对文件")
+            signingState = .failed("请先在「配对」页导入免 VPN 直连配对文件或本地回环配对文件")
             return
         }
 
@@ -372,14 +372,14 @@ final class AppStoreState: ObservableObject {
             pairingURL = loopbackPairingURL
         } else {
             let msg = "未导入配对文件"
-            signingState = .failed("请先在「工具」页导入免 VPN 直连配对文件")
+            signingState = .failed("请先在「配对」页导入免 VPN 直连配对文件")
             selfRenewalError = msg
             return
         }
 
         guard let account = accounts.first else {
             let msg = "未登录 Apple ID"
-            signingState = .failed("请先在「签名」页登录 Apple ID 账号")
+            signingState = .failed("请先在「账号」页登录 Apple ID 账号")
             selfRenewalError = msg
             return
         }
@@ -522,7 +522,7 @@ final class AppStoreState: ObservableObject {
 
         let directPairingURL = documentsDir.appendingPathComponent("direct_pairing.mobiledevicepairing")
         guard fileManager.fileExists(atPath: directPairingURL.path) else {
-            signingState = .failed("请先在「工具」页导入免 VPN 直连配对文件")
+            signingState = .failed("请先在「配对」页导入免 VPN 直连配对文件")
             return
         }
 

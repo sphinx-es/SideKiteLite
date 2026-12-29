@@ -189,7 +189,7 @@ struct SigningView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("签名")
+            .navigationTitle("账号")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showP12Importer) {
                 DocumentPickerSheet(allowedTypes: [UTType(filenameExtension: "p12") ?? .data, .data]) { urls in

@@ -146,7 +146,7 @@ struct ToolsView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("工具")
+            .navigationTitle("配对")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(item: $activePairingImporter) { target in
                 DocumentPickerSheet(allowedTypes: [.data, .xml, .propertyList]) { urls in

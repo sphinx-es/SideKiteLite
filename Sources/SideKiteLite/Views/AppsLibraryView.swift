@@ -329,7 +329,7 @@ private struct SignSheetView: View {
 
                     if useAppleID {
                         if store.accounts.isEmpty {
-                            Text("请先在「签名」页登录 Apple ID 账号")
+                            Text("请先在「账号」页登录 Apple ID 账号")
                                 .foregroundStyle(.red)
                         } else {
                             Picker("Apple ID 账号", selection: $selectedAccountID) {
@@ -340,7 +340,7 @@ private struct SignSheetView: View {
                         }
                     } else {
                         if store.certificates.isEmpty || store.profiles.isEmpty {
-                            Text("请先在「签名」页导入 .p12 证书与 .mobileprovision 描述文件")
+                            Text("请先在「账号」页导入 .p12 证书与 .mobileprovision 描述文件")
                                 .foregroundStyle(.red)
                         } else {
                             Picker("P12 证书", selection: $selectedCertID) {
