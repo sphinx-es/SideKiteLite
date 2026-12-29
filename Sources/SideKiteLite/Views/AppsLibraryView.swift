@@ -251,10 +251,8 @@ struct AppsLibraryView: View {
                 .controlSize(.small)
                 .disabled(store.isBatchRenewing)
             } else {
-                Button {
+                Button("签名") {
                     selectedAppForSigning = app
-                } label: {
-                    Image(systemName: "slider.horizontal.3")
                 }
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.capsule)

@@ -3,43 +3,10 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject var store: AppStoreState
     @State private var showClearConfirm = false
-    @State private var copiedShortcutURL = false
 
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    HStack(spacing: 12) {
-                        SideKiteIconBadge(systemName: "shield.lefthalf.filled", color: .blue)
-                        Text("证书")
-                        Spacer()
-                        Text("\(store.certificates.count)")
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Button {
-                        UIPasteboard.general.string = "sidekitelite://renew-all"
-                        copiedShortcutURL = true
-                    } label: {
-                        HStack(spacing: 12) {
-                            SideKiteIconBadge(systemName: "link", color: .teal)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("复制快捷指令续签链接")
-                                    .foregroundStyle(.primary)
-                                Text("sidekitelite://renew-all")
-                                    .font(.caption.monospaced())
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if copiedShortcutURL {
-                                Text("已复制")
-                                    .font(.caption)
-                                    .foregroundStyle(.green)
-                            }
-                        }
-                    }
-                }
-
                 Section {
                     Button(role: .destructive) {
                         showClearConfirm = true
