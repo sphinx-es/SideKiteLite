@@ -4,6 +4,11 @@ struct JITCapableApp: Identifiable, Codable, Hashable {
     let name: String
     let bundleID: String
     var id: String { bundleID }
+
+    enum CodingKeys: String, CodingKey {
+        case name
+        case bundleID = "bundleId"
+    }
 }
 
 /// 设备调试镜像（DDI）自动获取与真实 idevice JIT 激活管理器
@@ -74,10 +79,19 @@ final class JITManager: ObservableObject {
             }
         }
 
-        if let json = result.0, let data = json.data(using: .utf8),
-           let decoded = try? JSONDecoder().decode([JITCapableApp].self, from: data) {
-            let selfBID = Bundle.main.bundleIdentifier ?? ""
-            jitCapableApps = decoded.filter { $0.bundleID != selfBID }
+        if let json = result.0, let data = json.data(using: .utf8) {
+            do {
+                let decoded = try JSONDecoder().decode([JITCapableApp].self, from: data)
+                let selfBID = Bundle.main.bundleIdentifier ?? ""
+                jitCapableApps = decoded.filter { $0.bundleID != selfBID }
+                lastJITSuccess = !jitCapableApps.isEmpty
+                lastJITMessage = jitCapableApps.isEmpty
+                    ? "已连接设备但未发现符合条件的应用"
+                    : "已扫描到 \(jitCapableApps.count) 个支持 JIT 的应用"
+            } catch {
+                lastJITSuccess = false
+                lastJITMessage = "解析应用列表失败：\(error.localizedDescription)"
+            }
         } else if let err = result.1 {
             lastJITSuccess = false
             lastJITMessage = err
@@ -113,10 +127,10 @@ final class JITManager: ObservableObject {
             return false
         } else {
             ddiMounted = result.0
-            if result.0 {
-                lastJITMessage = "设备已挂载开发者镜像 (DDI)"
-                lastJITSuccess = true
-            }
+            lastJITSuccess = result.0
+            lastJITMessage = result.0
+                ? "检测完成：设备已挂载开发者镜像 (DDI)"
+                : "检测完成：设备尚未挂载开发者镜像 (DDI)"
             return result.0
         }
     }
