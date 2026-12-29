@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 struct JITCapableApp: Identifiable, Codable, Hashable {
     let name: String
@@ -199,6 +200,8 @@ final class JITManager: ObservableObject {
         refreshLocalDDICacheState()
     }
 
+    private var bgTaskID: UIBackgroundTaskIdentifier = .invalid
+
     func enableJIT(for bundleID: String, pairingPath: String) async {
         let trimmed = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -210,6 +213,19 @@ final class JITManager: ObservableObject {
             lastJITMessage = "请先在「工具」页导入免 VPN 直连配对文件"
             lastJITSuccess = false
             return
+        }
+
+        if bgTaskID != .invalid {
+            UIApplication.shared.endBackgroundTask(bgTaskID)
+            bgTaskID = .invalid
+        }
+        bgTaskID = UIApplication.shared.beginBackgroundTask(withName: "SideKiteJITDebugLoop") { [weak self] in
+            Task { @MainActor in
+                if let id = self?.bgTaskID, id != .invalid {
+                    UIApplication.shared.endBackgroundTask(id)
+                    self?.bgTaskID = .invalid
+                }
+            }
         }
 
         isRunningJIT = true
