@@ -3,7 +3,6 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject var store: AppStoreState
     @ObservedObject private var jitManager = AppStoreState.shared.jitManager
-    @State private var manualBundleID = ""
     @State private var activeTargetID: String?
 
     private var pairingPath: String {
@@ -91,29 +90,6 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text("支持 JIT 的应用")
-                }
-
-                Section("手动指定 Bundle ID") {
-                    HStack(spacing: 12) {
-                        TextField("输入目标 Bundle ID", text: $manualBundleID)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        Button("开启 JIT") {
-                            let target = manualBundleID
-                            activeTargetID = target
-                            Task {
-                                await jitManager.enableJIT(
-                                    for: target,
-                                    pairingPath: pairingPath
-                                )
-                                activeTargetID = nil
-                            }
-                        }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.small)
-                        .disabled(manualBundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || jitManager.isRunningJIT)
-                    }
                 }
 
                 Section {
