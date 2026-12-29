@@ -1,22 +1,29 @@
 import Foundation
-import Network
 
-/// 设备调试镜像（DDI）与真实 idevice JIT 激活管理器
+struct JITCapableApp: Identifiable, Codable, Hashable {
+    let name: String
+    let bundleID: String
+    var id: String { bundleID }
+}
+
+/// 设备调试镜像（DDI）自动获取与真实 idevice JIT 激活管理器
 @MainActor
 final class JITManager: ObservableObject {
-    @Published var discoveredHosts: [String] = []
-    @Published var isSearching = false
+    @Published var jitCapableApps: [JITCapableApp] = []
+    @Published var isLoadingApps = false
     @Published var isRunningJIT = false
     @Published var isCheckingDDI = false
     @Published var ddiMounted: Bool?
     @Published var lastJITMessage = "未激活"
     @Published var lastJITSuccess = false
 
-    @Published var hasImageDmg = false
-    @Published var hasBuildManifest = false
-    @Published var hasTrustCache = false
+    @Published var hasLocalDDICache = false
 
-    private var browser: NWBrowser?
+    private let ddiFileNames = ["BuildManifest.plist", "Image.dmg.trustcache", "Image.dmg"]
+    private let ddiBasePaths = [
+        "https://raw.githubusercontent.com/doronz88/DeveloperDiskImage/main/PersonalizedImages/Xcode_iOS_DDI_Personalized/",
+        "https://ghfast.top/https://raw.githubusercontent.com/doronz88/DeveloperDiskImage/main/PersonalizedImages/Xcode_iOS_DDI_Personalized/"
+    ]
 
     var ddiDirectory: URL {
         let base: URL
@@ -31,67 +38,58 @@ final class JITManager: ObservableObject {
     }
 
     init() {
-        refreshLocalDDIFiles()
+        refreshLocalDDICacheState()
     }
 
-    func refreshLocalDDIFiles() {
+    func refreshLocalDDICacheState() {
         let fm = FileManager.default
-        hasImageDmg = fm.fileExists(atPath: ddiDirectory.appendingPathComponent("Image.dmg").path)
-        hasBuildManifest = fm.fileExists(atPath: ddiDirectory.appendingPathComponent("BuildManifest.plist").path)
-        hasTrustCache = fm.fileExists(atPath: ddiDirectory.appendingPathComponent("Image.dmg.trustcache").path)
-    }
-
-    func importDDIFile(from sourceURL: URL, targetName: String) throws {
-        let accessing = sourceURL.startAccessingSecurityScopedResource()
-        defer { if accessing { sourceURL.stopAccessingSecurityScopedResource() } }
-
-        let destURL = ddiDirectory.appendingPathComponent(targetName)
-        if FileManager.default.fileExists(atPath: destURL.path) {
-            try FileManager.default.removeItem(at: destURL)
+        hasLocalDDICache = ddiFileNames.allSatisfy {
+            fm.fileExists(atPath: ddiDirectory.appendingPathComponent($0).path)
         }
-        try FileManager.default.copyItem(at: sourceURL, to: destURL)
-        refreshLocalDDIFiles()
     }
 
-    func clearDDIFiles() {
-        try? FileManager.default.removeItem(at: ddiDirectory)
-        refreshLocalDDIFiles()
-    }
+    func fetchJITCapableApps(pairingPath: String) async {
+        guard FileManager.default.fileExists(atPath: pairingPath) else {
+            jitCapableApps = []
+            return
+        }
+        isLoadingApps = true
+        defer { isLoadingApps = false }
 
-    func startDiscovery() {
-        stopDiscovery()
-        isSearching = true
-        discoveredHosts.removeAll()
-
-        let descriptor = NWBrowser.Descriptor.bonjour(type: "_remotepairing._tcp", domain: nil)
-        let newBrowser = NWBrowser(for: descriptor, using: .tcp)
-        newBrowser.browseResultsChangedHandler = { [weak self] results, _ in
-            let names = results.compactMap { result -> String? in
-                if case let .service(name, _, _, _) = result.endpoint {
-                    return name
+        let result: (String?, String?) = await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                var errPtr: UnsafeMutablePointer<CChar>?
+                let outPtr = pairingPath.withCString { pairC in
+                    sidekite_list_jit_capable_apps(pairC, &errPtr)
                 }
-                return nil
-            }
-            Task { @MainActor in
-                self?.discoveredHosts = Array(Set(names)).sorted()
+                if let outPtr {
+                    let json = String(cString: outPtr)
+                    sidekite_free_cstr(outPtr)
+                    continuation.resume(returning: (json, nil))
+                } else {
+                    let err = errPtr.map { String(cString: $0) } ?? "获取支持 JIT 应用列表失败"
+                    if let errPtr { sidekite_free_cstr(errPtr) }
+                    continuation.resume(returning: (nil, err))
+                }
             }
         }
-        newBrowser.start(queue: .global(qos: .utility))
-        browser = newBrowser
+
+        if let json = result.0, let data = json.data(using: .utf8),
+           let decoded = try? JSONDecoder().decode([JITCapableApp].self, from: data) {
+            let selfBID = Bundle.main.bundleIdentifier ?? ""
+            jitCapableApps = decoded.filter { $0.bundleID != selfBID }
+        } else if let err = result.1 {
+            lastJITSuccess = false
+            lastJITMessage = err
+        }
     }
 
-    func stopDiscovery() {
-        browser?.cancel()
-        browser = nil
-        isSearching = false
-    }
-
-    func checkDDIMounted(pairingPath: String) async {
+    func checkDDIMounted(pairingPath: String) async -> Bool {
         guard FileManager.default.fileExists(atPath: pairingPath) else {
             ddiMounted = nil
             lastJITMessage = "请先在「工具」页导入免 VPN 直连配对文件"
             lastJITSuccess = false
-            return
+            return false
         }
         isCheckingDDI = true
         defer { isCheckingDDI = false }
@@ -112,11 +110,53 @@ final class JITManager: ObservableObject {
             ddiMounted = nil
             lastJITMessage = err
             lastJITSuccess = false
+            return false
         } else {
             ddiMounted = result.0
-            lastJITMessage = result.0 ? "设备已挂载开发者镜像 (DDI)" : "设备尚未挂载开发者镜像 (DDI)"
-            lastJITSuccess = result.0
+            if result.0 {
+                lastJITMessage = "设备已挂载开发者镜像 (DDI)"
+                lastJITSuccess = true
+            }
+            return result.0
         }
+    }
+
+    private func ensureDDIFilesDownloaded() async throws {
+        refreshLocalDDICacheState()
+        if hasLocalDDICache { return }
+
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 180
+        let session = URLSession(configuration: config)
+
+        for fileName in ddiFileNames {
+            let destURL = ddiDirectory.appendingPathComponent(fileName)
+            if FileManager.default.fileExists(atPath: destURL.path) { continue }
+
+            lastJITMessage = "正在自动下载开发者镜像：\(fileName)..."
+            var downloadedData: Data?
+            var lastErr: Error?
+
+            for base in ddiBasePaths {
+                guard let url = URL(string: base + fileName) else { continue }
+                do {
+                    let (data, resp) = try await session.data(from: url)
+                    if let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode), !data.isEmpty {
+                        downloadedData = data
+                        break
+                    }
+                } catch {
+                    lastErr = error
+                }
+            }
+
+            guard let data = downloadedData else {
+                throw lastErr ?? NSError(domain: "DDI", code: -1, userInfo: [NSLocalizedDescriptionKey: "下载 \(fileName) 失败，请检查网络连接"])
+            }
+            try data.write(to: destURL, options: .atomic)
+        }
+        refreshLocalDDICacheState()
     }
 
     func enableJIT(for bundleID: String, pairingPath: String) async {
@@ -134,9 +174,21 @@ final class JITManager: ObservableObject {
 
         isRunningJIT = true
         lastJITSuccess = false
-        lastJITMessage = "正在通过 CoreDeviceProxy 建立隧道并附加调试器..."
         defer { isRunningJIT = false }
 
+        // 先检测设备是否已挂载 DDI；若未挂载则自动下载通用 Personalized DDI 到本地缓存
+        let alreadyMounted = await checkDDIMounted(pairingPath: pairingPath)
+        if !alreadyMounted {
+            do {
+                try await ensureDDIFilesDownloaded()
+            } catch {
+                lastJITSuccess = false
+                lastJITMessage = "自动获取 DDI 失败：\(error.localizedDescription)"
+                return
+            }
+        }
+
+        lastJITMessage = "正在挂载 DDI 并通过 CoreDeviceProxy 开启 JIT..."
         let ddiPath = ddiDirectory.path
         let result: (String?, String?) = await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {

@@ -22,6 +22,7 @@ use idevice::debug_proxy::{DebugProxyClient, DebugserverCommand};
 use idevice::dvt::process_control::ProcessControlClient;
 use idevice::dvt::remote_server::RemoteServerClient;
 use idevice::heartbeat::HeartbeatClient;
+use idevice::installation_proxy::InstallationProxyClient;
 use idevice::lockdown::LockdownClient;
 use idevice::mobile_image_mounter::ImageMounter;
 use idevice::pairing_file::PairingFile;
@@ -1909,6 +1910,110 @@ pub extern "C" fn sidekite_enable_jit(
         Err(_) => {
             if !out_error.is_null() {
                 unsafe { *out_error = to_cstring_ptr("JIT 调试过程发生内部异常"); }
+            }
+            std::ptr::null_mut()
+        }
+    }
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JitAppEntry {
+    name: String,
+    bundle_id: String,
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sidekite_list_jit_capable_apps(
+    pairing_path: *const c_char,
+    out_error: *mut *mut c_char,
+) -> *mut c_char {
+    let pair_str = unsafe { CStr::from_ptr(pairing_path) }.to_string_lossy().into_owned();
+
+    let guarded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<String, String> {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let pairing_bytes = fs::read(&pair_str).map_err(|e| format!("读取配对文件失败: {e}"))?;
+        let pairing_file = PairingFile::from_bytes(&pairing_bytes)
+            .map_err(|e| format!("仅支持经典配对文件 (.plist / .mobiledevicepairing): {e}"))?;
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| format!("Tokio init failed: {e}"))?;
+
+        rt.block_on(async move {
+            let ldprobe_ips = enumerate_ldprobe_ipv4s();
+            let mut chosen_ip = None;
+            let mut probe_errs = Vec::new();
+            for (iface, ip) in &ldprobe_ips {
+                match connect_ldprobe_socket(*ip, 62078).await {
+                    Ok(_) => {
+                        chosen_ip = Some(*ip);
+                        break;
+                    }
+                    Err(e) => probe_errs.push(format!("ldprobe({iface}:{ip}:62078): {e}")),
+                }
+            }
+            let ip = chosen_ip.ok_or_else(|| {
+                format!(
+                    "无法直连本机 lockdownd 端口 62078（{}）。请开启 Wi-Fi 或个人热点。",
+                    probe_errs.join("; ")
+                )
+            })?;
+
+            let provider = LdprobeProvider {
+                local_ip: ip,
+                pairing_file,
+                label: "SideKiteLite-InstProxy".to_string(),
+            };
+
+            let mut instproxy = InstallationProxyClient::connect(&provider)
+                .await
+                .map_err(|e| format!("连接 installation_proxy 失败: {e}"))?;
+            let apps = instproxy
+                .get_apps(Some("User"), None)
+                .await
+                .map_err(|e| format!("查询已安装应用失败: {e}"))?;
+
+            let mut list: Vec<JitAppEntry> = Vec::new();
+            for (bundle_id, val) in apps {
+                let Some(dict) = val.as_dictionary() else { continue };
+                let has_get_task_allow = dict
+                    .get("Entitlements")
+                    .and_then(|e| e.as_dictionary())
+                    .and_then(|e| e.get("get-task-allow"))
+                    .and_then(|v| v.as_boolean())
+                    .unwrap_or(false);
+                if !has_get_task_allow {
+                    continue;
+                }
+                let name = dict
+                    .get("CFBundleDisplayName")
+                    .and_then(|v| v.as_string())
+                    .or_else(|| dict.get("CFBundleName").and_then(|v| v.as_string()))
+                    .unwrap_or(bundle_id.as_str())
+                    .to_string();
+                list.push(JitAppEntry {
+                    name,
+                    bundle_id,
+                });
+            }
+            list.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+            serde_json::to_string(&list).map_err(|e| format!("序列化应用列表失败: {e}"))
+        })
+    }));
+
+    match guarded {
+        Ok(Ok(json_str)) => to_cstring_ptr(&json_str),
+        Ok(Err(err_str)) => {
+            if !out_error.is_null() {
+                unsafe { *out_error = to_cstring_ptr(&err_str); }
+            }
+            std::ptr::null_mut()
+        }
+        Err(_) => {
+            if !out_error.is_null() {
+                unsafe { *out_error = to_cstring_ptr("查询支持 JIT 的应用时发生内部异常"); }
             }
             std::ptr::null_mut()
         }

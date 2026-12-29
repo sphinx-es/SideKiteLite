@@ -1,19 +1,9 @@
 import SwiftUI
-import UniformTypeIdentifiers
-
-private enum DDIImportTarget: String, Identifiable {
-    case imageDmg = "Image.dmg"
-    case buildManifest = "BuildManifest.plist"
-    case trustCache = "Image.dmg.trustcache"
-
-    var id: String { rawValue }
-}
 
 struct SettingsView: View {
     @EnvironmentObject var store: AppStoreState
-    @State private var targetBundleID = ""
-    @State private var activeDDIImporter: DDIImportTarget?
-    @State private var importError: String?
+    @State private var manualBundleID = ""
+    @State private var activeTargetID: String?
 
     private var pairingPath: String {
         store.documentsDir.appendingPathComponent("direct_pairing.mobiledevicepairing").path
@@ -22,55 +12,106 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("JIT 调试与加速") {
-                    let installedApps = store.apps.filter { $0.lastSignedAt != nil }
-                    if !installedApps.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(installedApps) { app in
-                                    Button(app.displayName) {
-                                        targetBundleID = app.bundleID
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .buttonBorderShape(.capsule)
-                                    .controlSize(.small)
-                                    .tint(targetBundleID == app.bundleID ? .blue : .secondary)
-                                }
-                            }
-                            .padding(.vertical, 2)
-                        }
-                    }
-
-                    HStack(spacing: 12) {
-                        SideKiteIconBadge(systemName: "bolt.fill", color: .orange)
-                        TextField("输入目标 Bundle ID", text: $targetBundleID)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        Button {
-                            Task {
-                                await store.jitManager.enableJIT(
-                                    for: targetBundleID,
-                                    pairingPath: pairingPath
-                                )
-                            }
-                        } label: {
+                if !store.jitManager.lastJITMessage.isEmpty && store.jitManager.lastJITMessage != "未激活" {
+                    Section {
+                        HStack(spacing: 10) {
                             if store.jitManager.isRunningJIT {
                                 ProgressView()
                                     .controlSize(.small)
                             } else {
-                                Text("开启 JIT")
+                                Image(systemName: store.jitManager.lastJITSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                    .foregroundStyle(store.jitManager.lastJITSuccess ? .green : .orange)
+                            }
+                            Text(store.jitManager.lastJITMessage)
+                                .font(.footnote)
+                                .foregroundStyle(.primary)
+                        }
+                    }
+                }
+
+                Section {
+                    if store.jitManager.isLoadingApps && store.jitManager.jitCapableApps.isEmpty {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text("正在自动扫描支持 JIT 的应用...")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    } else if store.jitManager.jitCapableApps.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("暂未发现支持 JIT 的应用")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.secondary)
+                            Text("仅通过个人/开发证书安装且包含 get-task-allow 权限的应用支持 JIT。请确认已导入免 VPN 配对文件、开启 Wi-Fi 或个人热点后点右上角刷新。")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(.vertical, 4)
+                    } else {
+                        ForEach(store.jitManager.jitCapableApps) { app in
+                            HStack(spacing: 12) {
+                                SideKiteIconBadge(systemName: "bolt.fill", color: .orange)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(app.name)
+                                        .font(.body.weight(.semibold))
+                                        .lineLimit(1)
+                                    Text(app.bundleID)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+                                Spacer(minLength: 8)
+                                Button {
+                                    activeTargetID = app.bundleID
+                                    Task {
+                                        await store.jitManager.enableJIT(
+                                            for: app.bundleID,
+                                            pairingPath: pairingPath
+                                        )
+                                        activeTargetID = nil
+                                    }
+                                } label: {
+                                    if store.jitManager.isRunningJIT && activeTargetID == app.bundleID {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                    } else {
+                                        Text("开启 JIT")
+                                    }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .buttonBorderShape(.capsule)
+                                .controlSize(.small)
+                                .disabled(store.jitManager.isRunningJIT)
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+                } header: {
+                    Text("支持 JIT 的应用")
+                }
+
+                Section("手动指定 Bundle ID") {
+                    HStack(spacing: 12) {
+                        TextField("输入目标 Bundle ID", text: $manualBundleID)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        Button("开启 JIT") {
+                            let target = manualBundleID
+                            activeTargetID = target
+                            Task {
+                                await store.jitManager.enableJIT(
+                                    for: target,
+                                    pairingPath: pairingPath
+                                )
+                                activeTargetID = nil
                             }
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.bordered)
                         .buttonBorderShape(.capsule)
                         .controlSize(.small)
-                        .disabled(targetBundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.jitManager.isRunningJIT)
-                    }
-
-                    if !store.jitManager.lastJITMessage.isEmpty && store.jitManager.lastJITMessage != "未激活" {
-                        Text(store.jitManager.lastJITMessage)
-                            .font(.caption)
-                            .foregroundStyle(store.jitManager.lastJITSuccess ? .green : .secondary)
+                        .disabled(manualBundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.jitManager.isRunningJIT)
                     }
                 }
 
@@ -86,7 +127,7 @@ struct SettingsView: View {
                         Spacer()
                         Button {
                             Task {
-                                await store.jitManager.checkDDIMounted(pairingPath: pairingPath)
+                                _ = await store.jitManager.checkDDIMounted(pairingPath: pairingPath)
                             }
                         } label: {
                             if store.jitManager.isCheckingDDI {
@@ -101,90 +142,46 @@ struct SettingsView: View {
                         .controlSize(.small)
                         .disabled(store.jitManager.isCheckingDDI)
                     }
-
-                    ddiImportRow(title: "Image.dmg", imported: store.jitManager.hasImageDmg, target: .imageDmg)
-                    ddiImportRow(title: "BuildManifest.plist", imported: store.jitManager.hasBuildManifest, target: .buildManifest)
-                    ddiImportRow(title: "Image.dmg.trustcache", imported: store.jitManager.hasTrustCache, target: .trustCache)
-
-                    if store.jitManager.hasImageDmg || store.jitManager.hasBuildManifest || store.jitManager.hasTrustCache {
-                        Button("清除本地 DDI 文件", role: .destructive) {
-                            store.jitManager.clearDDIFiles()
-                        }
-                    }
-                } header: {
-                    Text("开发者镜像挂载")
                 } footer: {
-                    Text("需要开启系统「开发者模式」、连接 Wi-Fi 或个人热点并导入免 VPN 直连配对文件。若设备已通过电脑或 StikDebug 挂载过 DDI，可直接点击上方「开启 JIT」。")
-                }
-
-                Section("本地设备扫描") {
-                    Button {
-                        if store.jitManager.isSearching {
-                            store.jitManager.stopDiscovery()
-                        } else {
-                            store.jitManager.startDiscovery()
-                        }
-                    } label: {
-                        HStack(spacing: 12) {
-                            SideKiteIconBadge(systemName: "dot.radiowaves.left.and.right", color: .purple)
-                            Text(store.jitManager.isSearching ? "停止扫描本地设备" : "扫描 _remotepairing._tcp")
-                                .foregroundStyle(.primary)
-                        }
-                    }
-
-                    ForEach(store.jitManager.discoveredHosts, id: \.self) { host in
-                        Label(host, systemImage: "iphone")
-                            .font(.caption)
-                    }
+                    Text("无需手动导入 DDI 文件：点击「开启 JIT」时若设备尚未挂载，程序会自动从网络拉取通用 Personalized DDI 并完成挂载。")
                 }
             }
             .listStyle(.insetGrouped)
             .navigationTitle("加速")
             .navigationBarTitleDisplayMode(.inline)
-            .sheet(item: $activeDDIImporter) { target in
-                DocumentPickerSheet(allowedTypes: [.item, .data, .propertyList]) { urls in
-                    guard let url = urls.first else { return }
-                    do {
-                        try store.jitManager.importDDIFile(from: url, targetName: target.rawValue)
-                    } catch {
-                        importError = error.localizedDescription
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task {
+                            await store.jitManager.fetchJITCapableApps(pairingPath: pairingPath)
+                        }
+                    } label: {
+                        if store.jitManager.isLoadingApps {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                        }
                     }
+                    .disabled(store.jitManager.isLoadingApps)
                 }
             }
-            .alert("导入 DDI 文件失败", isPresented: Binding(
-                get: { importError != nil },
-                set: { if !$0 { importError = nil } }
-            )) {
-                Button("确定", role: .cancel) { importError = nil }
-            } message: {
-                Text(importError ?? "")
+            .task {
+                if store.jitManager.jitCapableApps.isEmpty {
+                    await store.jitManager.fetchJITCapableApps(pairingPath: pairingPath)
+                }
             }
         }
     }
 
     private var ddiStatusSummary: String {
         switch store.jitManager.ddiMounted {
-        case .some(true): return "已挂载（可直接开启 JIT）"
-        case .some(false): return "未挂载（可导入下方 3 个文件自动挂载）"
-        case .none: return "点击右侧「检测」查询挂载状态"
-        }
-    }
-
-    @ViewBuilder
-    private func ddiImportRow(title: String, imported: Bool, target: DDIImportTarget) -> some View {
-        HStack {
-            Text(title)
-                .font(.subheadline)
-            Spacer()
-            Text(imported ? "已导入" : "未导入")
-                .font(.caption)
-                .foregroundStyle(imported ? .green : .secondary)
-            Button(imported ? "替换" : "导入") {
-                activeDDIImporter = target
-            }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            .controlSize(.small)
+        case .some(true):
+            return "已挂载"
+        case .some(false):
+            return store.jitManager.hasLocalDDICache ? "未挂载（已缓存 DDI，点开启 JIT 自动挂载）" : "未挂载（点开启 JIT 将自动下载并挂载）"
+        case .none:
+            return store.jitManager.hasLocalDDICache ? "已缓存通用 DDI 文件" : "点击右侧「检测」或直接点「开启 JIT」"
         }
     }
 }
