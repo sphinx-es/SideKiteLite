@@ -1662,18 +1662,59 @@ pub extern "C" fn sidekite_check_ddi_mounted(
 
             let provider = LdprobeProvider {
                 local_ip: ip,
-                pairing_file,
+                pairing_file: pairing_file.clone(),
                 label: "SideKiteLite-DDI".to_string(),
+            };
+
+            let initial_hb = HeartbeatClient::connect(&provider).await.ok();
+            let hb_task = {
+                let hb_ip = ip;
+                let hb_pf = pairing_file;
+                tokio::spawn(async move {
+                    let hb_provider = LdprobeProvider {
+                        local_ip: hb_ip,
+                        pairing_file: hb_pf,
+                        label: "SideKiteLite-DDI-HB".to_string(),
+                    };
+                    let mut current_hb = initial_hb;
+                    loop {
+                        if current_hb.is_none() {
+                            current_hb = HeartbeatClient::connect(&hb_provider).await.ok();
+                        }
+                        if let Some(ref mut hb) = current_hb {
+                            let mut interval = 30u64;
+                            loop {
+                                match hb.get_marco(interval).await {
+                                    Ok(next) => {
+                                        interval = next.saturating_add(15).max(30);
+                                        if hb.send_polo().await.is_err() {
+                                            break;
+                                        }
+                                    }
+                                    Err(_) => break,
+                                }
+                            }
+                            current_hb = None;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    }
+                })
             };
 
             let mut mounter = ImageMounter::connect(&provider)
                 .await
                 .map_err(|e| format!("连接 mobile_image_mounter 失败: {e}"))?;
-            let devices = mounter
-                .copy_devices()
-                .await
-                .map_err(|e| format!("查询已挂载 DDI 镜像失败: {e}"))?;
-            Ok(!devices.is_empty())
+            let mounted = match mounter.lookup_image("Personalized").await {
+                Ok(sig) => !sig.is_empty(),
+                Err(IdeviceError::NotFound) => false,
+                Err(_) => mounter
+                    .copy_devices()
+                    .await
+                    .map(|d| !d.is_empty())
+                    .map_err(|e| format!("查询已挂载 DDI 镜像失败: {e}"))?,
+            };
+            hb_task.abort();
+            Ok(mounted)
         })
     }));
 
@@ -1791,11 +1832,14 @@ pub extern "C" fn sidekite_enable_jit(
                 let mut mounter = ImageMounter::connect(&provider)
                     .await
                     .map_err(|e| format!("连接 mobile_image_mounter 失败: {e}"))?;
-                let mounted = mounter
-                    .copy_devices()
-                    .await
-                    .map(|d| !d.is_empty())
-                    .unwrap_or(false);
+                let mounted = match mounter.lookup_image("Personalized").await {
+                    Ok(sig) => !sig.is_empty(),
+                    Err(_) => mounter
+                        .copy_devices()
+                        .await
+                        .map(|d| !d.is_empty())
+                        .unwrap_or(false),
+                };
 
                 let mut ddi_note = "DDI 已挂载";
                 if !mounted {
@@ -1963,8 +2007,43 @@ pub extern "C" fn sidekite_list_jit_capable_apps(
 
             let provider = LdprobeProvider {
                 local_ip: ip,
-                pairing_file,
+                pairing_file: pairing_file.clone(),
                 label: "SideKiteLite-InstProxy".to_string(),
+            };
+
+            let initial_hb = HeartbeatClient::connect(&provider).await.ok();
+            let hb_task = {
+                let hb_ip = ip;
+                let hb_pf = pairing_file;
+                tokio::spawn(async move {
+                    let hb_provider = LdprobeProvider {
+                        local_ip: hb_ip,
+                        pairing_file: hb_pf,
+                        label: "SideKiteLite-InstProxy-HB".to_string(),
+                    };
+                    let mut current_hb = initial_hb;
+                    loop {
+                        if current_hb.is_none() {
+                            current_hb = HeartbeatClient::connect(&hb_provider).await.ok();
+                        }
+                        if let Some(ref mut hb) = current_hb {
+                            let mut interval = 30u64;
+                            loop {
+                                match hb.get_marco(interval).await {
+                                    Ok(next) => {
+                                        interval = next.saturating_add(15).max(30);
+                                        if hb.send_polo().await.is_err() {
+                                            break;
+                                        }
+                                    }
+                                    Err(_) => break,
+                                }
+                            }
+                            current_hb = None;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    }
+                })
             };
 
             let mut instproxy = InstallationProxyClient::connect(&provider)
@@ -1974,6 +2053,7 @@ pub extern "C" fn sidekite_list_jit_capable_apps(
                 .get_apps(Some("User"), None)
                 .await
                 .map_err(|e| format!("查询已安装应用失败: {e}"))?;
+            hb_task.abort();
 
             let mut list: Vec<JitAppEntry> = Vec::new();
             for (bundle_id, val) in apps {
