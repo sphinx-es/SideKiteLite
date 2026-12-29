@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject var store: AppStoreState
+    @ObservedObject private var jitManager = AppStoreState.shared.jitManager
     @State private var manualBundleID = ""
     @State private var activeTargetID: String?
 
@@ -12,17 +13,17 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                if !store.jitManager.lastJITMessage.isEmpty && store.jitManager.lastJITMessage != "未激活" {
+                if !jitManager.lastJITMessage.isEmpty && jitManager.lastJITMessage != "未激活" {
                     Section {
                         HStack(spacing: 10) {
-                            if store.jitManager.isRunningJIT {
+                            if jitManager.isRunningJIT {
                                 ProgressView()
                                     .controlSize(.small)
                             } else {
-                                Image(systemName: store.jitManager.lastJITSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                                    .foregroundStyle(store.jitManager.lastJITSuccess ? .green : .orange)
+                                Image(systemName: jitManager.lastJITSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                    .foregroundStyle(jitManager.lastJITSuccess ? .green : .orange)
                             }
-                            Text(store.jitManager.lastJITMessage)
+                            Text(jitManager.lastJITMessage)
                                 .font(.footnote)
                                 .foregroundStyle(.primary)
                         }
@@ -30,7 +31,7 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    if store.jitManager.isLoadingApps && store.jitManager.jitCapableApps.isEmpty {
+                    if jitManager.isLoadingApps && jitManager.jitCapableApps.isEmpty {
                         HStack(spacing: 10) {
                             ProgressView()
                                 .controlSize(.small)
@@ -38,7 +39,7 @@ struct SettingsView: View {
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
-                    } else if store.jitManager.jitCapableApps.isEmpty {
+                    } else if jitManager.jitCapableApps.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("暂未发现支持 JIT 的应用")
                                 .font(.subheadline.weight(.medium))
@@ -49,7 +50,7 @@ struct SettingsView: View {
                         }
                         .padding(.vertical, 4)
                     } else {
-                        ForEach(store.jitManager.jitCapableApps) { app in
+                        ForEach(jitManager.jitCapableApps) { app in
                             HStack(spacing: 12) {
                                 SideKiteIconBadge(systemName: "bolt.fill", color: .orange)
                                 VStack(alignment: .leading, spacing: 2) {
@@ -66,14 +67,14 @@ struct SettingsView: View {
                                 Button {
                                     activeTargetID = app.bundleID
                                     Task {
-                                        await store.jitManager.enableJIT(
+                                        await jitManager.enableJIT(
                                             for: app.bundleID,
                                             pairingPath: pairingPath
                                         )
                                         activeTargetID = nil
                                     }
                                 } label: {
-                                    if store.jitManager.isRunningJIT && activeTargetID == app.bundleID {
+                                    if jitManager.isRunningJIT && activeTargetID == app.bundleID {
                                         ProgressView()
                                             .controlSize(.small)
                                     } else {
@@ -83,7 +84,7 @@ struct SettingsView: View {
                                 .buttonStyle(.borderedProminent)
                                 .buttonBorderShape(.capsule)
                                 .controlSize(.small)
-                                .disabled(store.jitManager.isRunningJIT)
+                                .disabled(jitManager.isRunningJIT)
                             }
                             .padding(.vertical, 2)
                         }
@@ -101,7 +102,7 @@ struct SettingsView: View {
                             let target = manualBundleID
                             activeTargetID = target
                             Task {
-                                await store.jitManager.enableJIT(
+                                await jitManager.enableJIT(
                                     for: target,
                                     pairingPath: pairingPath
                                 )
@@ -111,7 +112,7 @@ struct SettingsView: View {
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.capsule)
                         .controlSize(.small)
-                        .disabled(manualBundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.jitManager.isRunningJIT)
+                        .disabled(manualBundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || jitManager.isRunningJIT)
                     }
                 }
 
@@ -122,15 +123,15 @@ struct SettingsView: View {
                             Text("开发者镜像 (DDI)")
                             Text(ddiStatusSummary)
                                 .font(.caption)
-                                .foregroundStyle(store.jitManager.ddiMounted == true ? .green : .secondary)
+                                .foregroundStyle(jitManager.ddiMounted == true ? .green : .secondary)
                         }
                         Spacer()
                         Button {
                             Task {
-                                _ = await store.jitManager.checkDDIMounted(pairingPath: pairingPath)
+                                _ = await jitManager.checkDDIMounted(pairingPath: pairingPath)
                             }
                         } label: {
-                            if store.jitManager.isCheckingDDI {
+                            if jitManager.isCheckingDDI {
                                 ProgressView()
                                     .controlSize(.small)
                             } else {
@@ -140,7 +141,7 @@ struct SettingsView: View {
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.capsule)
                         .controlSize(.small)
-                        .disabled(store.jitManager.isCheckingDDI)
+                        .disabled(jitManager.isCheckingDDI)
                     }
                 } footer: {
                     Text("已内置通用 Personalized DDI：点击「开启 JIT」时若设备尚未挂载，程序会直接使用内置镜像自动完成挂载。")
@@ -153,35 +154,35 @@ struct SettingsView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         Task {
-                            await store.jitManager.fetchJITCapableApps(pairingPath: pairingPath)
+                            await jitManager.fetchJITCapableApps(pairingPath: pairingPath)
                         }
                     } label: {
-                        if store.jitManager.isLoadingApps {
+                        if jitManager.isLoadingApps {
                             ProgressView()
                                 .controlSize(.small)
                         } else {
                             Image(systemName: "arrow.clockwise")
                         }
                     }
-                    .disabled(store.jitManager.isLoadingApps)
+                    .disabled(jitManager.isLoadingApps)
                 }
             }
             .task {
-                if store.jitManager.jitCapableApps.isEmpty {
-                    await store.jitManager.fetchJITCapableApps(pairingPath: pairingPath)
+                if jitManager.jitCapableApps.isEmpty {
+                    await jitManager.fetchJITCapableApps(pairingPath: pairingPath)
                 }
             }
         }
     }
 
     private var ddiStatusSummary: String {
-        switch store.jitManager.ddiMounted {
+        switch jitManager.ddiMounted {
         case .some(true):
             return "已挂载"
         case .some(false):
-            return store.jitManager.hasLocalDDICache ? "未挂载（已缓存 DDI，点开启 JIT 自动挂载）" : "未挂载（点开启 JIT 将自动下载并挂载）"
+            return jitManager.hasLocalDDICache ? "未挂载（已缓存 DDI，点开启 JIT 自动挂载）" : "未挂载（点开启 JIT 将自动下载并挂载）"
         case .none:
-            return store.jitManager.hasLocalDDICache ? "已缓存通用 DDI 文件" : "点击右侧「检测」或直接点「开启 JIT」"
+            return jitManager.hasLocalDDICache ? "已缓存通用 DDI 文件" : "点击右侧「检测」或直接点「开启 JIT」"
         }
     }
 }
