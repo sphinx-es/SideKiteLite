@@ -113,6 +113,7 @@ char * _Nullable sidekite_list_jit_capable_apps(
 char * _Nullable sidekite_enable_jit(
     const char * _Nonnull pairing_path,
     const char * _Nonnull bundle_id,
+    uint64_t target_pid,
     const char * _Nullable ddi_dir,
     char * _Nullable * _Nullable out_error
 );

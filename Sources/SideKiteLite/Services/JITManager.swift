@@ -202,17 +202,18 @@ final class JITManager: ObservableObject {
 
     private var bgTaskID: UIBackgroundTaskIdentifier = .invalid
 
-    func enableJIT(for bundleID: String, pairingPath: String) async {
+    @discardableResult
+    func enableJIT(for bundleID: String, pid targetPID: UInt64 = 0, pairingPath: String) async -> Bool {
         let trimmed = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
+        guard !trimmed.isEmpty || targetPID > 0 else {
             lastJITMessage = "请输入或选择目标 Bundle ID"
             lastJITSuccess = false
-            return
+            return false
         }
         guard FileManager.default.fileExists(atPath: pairingPath) else {
             lastJITMessage = "请先在「工具」页导入免 VPN 直连配对文件"
             lastJITSuccess = false
-            return
+            return false
         }
 
         if bgTaskID != .invalid {
@@ -240,7 +241,7 @@ final class JITManager: ObservableObject {
             } catch {
                 lastJITSuccess = false
                 lastJITMessage = "自动获取 DDI 失败：\(error.localizedDescription)"
-                return
+                return false
             }
         }
 
@@ -252,7 +253,7 @@ final class JITManager: ObservableObject {
                 let outPtr = pairingPath.withCString { pairC in
                     trimmed.withCString { bidC in
                         ddiPath.withCString { ddiC in
-                            sidekite_enable_jit(pairC, bidC, ddiC, &errPtr)
+                            sidekite_enable_jit(pairC, bidC, targetPID, ddiC, &errPtr)
                         }
                     }
                 }
@@ -272,9 +273,11 @@ final class JITManager: ObservableObject {
             ddiMounted = true
             lastJITSuccess = true
             lastJITMessage = msg
+            return true
         } else {
             lastJITSuccess = false
             lastJITMessage = result.1 ?? "开启 JIT 失败"
+            return false
         }
     }
 }

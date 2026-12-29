@@ -1783,6 +1783,7 @@ fn u64_to_le_hex(mut val: u64) -> String {
 pub extern "C" fn sidekite_enable_jit(
     pairing_path: *const c_char,
     bundle_id: *const c_char,
+    target_pid: u64,
     ddi_dir: *const c_char,
     out_error: *mut *mut c_char,
 ) -> *mut c_char {
@@ -1796,8 +1797,8 @@ pub extern "C" fn sidekite_enable_jit(
     };
 
     let guarded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<String, String> {
-        if bid_str.is_empty() {
-            return Err("目标 Bundle ID 不能为空".to_string());
+        if bid_str.is_empty() && target_pid == 0 {
+            return Err("目标 Bundle ID 或 PID 不能为空".to_string());
         }
 
         if let Ok(mut guard) = ACTIVE_JIT_CANCEL.lock() {
@@ -1949,28 +1950,28 @@ pub extern "C" fn sidekite_enable_jit(
                         .await
                         .map_err(|e| format!("RSD 握手失败: {e}"))?;
 
-                    let mut rs_client = RemoteServerClient::connect_rsd(&mut adapter, &mut handshake)
-                        .await
-                        .map_err(|e| format!("连接 RemoteServer 失败: {e}"))?;
-                    rs_client.read_message(0).await.map_err(|e| format!("读取 RemoteServer 响应失败: {e}"))?;
-                    let mut pc_client = ProcessControlClient::new(&mut rs_client)
-                        .await
-                        .map_err(|e| format!("初始化 ProcessControl 失败: {e}"))?;
+                    let (pid, mem_disabled) = if target_pid > 0 {
+                        (target_pid, false)
+                    } else {
+                        let mut rs_client = RemoteServerClient::connect_rsd(&mut adapter, &mut handshake)
+                            .await
+                            .map_err(|e| format!("连接 RemoteServer 失败: {e}"))?;
+                        rs_client.read_message(0).await.map_err(|e| format!("读取 RemoteServer 响应失败: {e}"))?;
+                        let mut pc_client = ProcessControlClient::new(&mut rs_client)
+                            .await
+                            .map_err(|e| format!("初始化 ProcessControl 失败: {e}"))?;
 
-                    let pid = pc_client
-                        .launch_app(&bid_clone, None, None, true, true)
-                        .await
-                        .map_err(|e| format!("启动应用 {bid_clone} 失败: {e}"))?;
-                    let mem_disabled = pc_client.disable_memory_limit(pid).await.is_ok();
+                        let pid = pc_client
+                            .launch_app(&bid_clone, None, None, true, true)
+                            .await
+                            .map_err(|e| format!("启动应用 {bid_clone} 失败: {e}"))?;
+                        let mem_disabled = pc_client.disable_memory_limit(pid).await.is_ok();
+                        (pid, mem_disabled)
+                    };
 
                     let mut dp = DebugProxyClient::connect_rsd(&mut adapter, &mut handshake)
                         .await
                         .map_err(|e| format!("连接 DebugProxy 失败: {e}"))?;
-                    if let Ok(Some(ack_res)) = dp.send_command(DebugserverCommand::new("QStartNoAckMode".to_string(), vec![])).await {
-                        if ack_res == "OK" {
-                            dp.noack_mode = true;
-                        }
-                    }
                     let attach_res = dp
                         .send_command(DebugserverCommand::new(format!("vAttach;{pid:x}"), vec![]))
                         .await
@@ -1981,8 +1982,9 @@ pub extern "C" fn sidekite_enable_jit(
                         }
                     }
 
-                    let mem_note = if mem_disabled { "已解除内存限制" } else { "常规内存" };
-                    let msg = format!("已为 {bid_clone} 开启 JIT（PID: {pid}，{ddi_note}，{mem_note}，iOS 26/27 TXM 调试通道运行中）");
+                    let mem_note = if mem_disabled { "已解除内存限制" } else { "附加模式" };
+                    let target_label = if bid_clone.is_empty() { format!("PID {pid}") } else { bid_clone.clone() };
+                    let msg = format!("已为 {target_label} 开启 JIT（PID: {pid}，{ddi_note}，{mem_note}）");
                     Ok((msg, adapter, dp))
                 }.await;
 

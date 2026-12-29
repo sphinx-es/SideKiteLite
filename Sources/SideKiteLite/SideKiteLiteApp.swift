@@ -26,6 +26,25 @@ struct SideKiteLiteApp: App {
     }
 
     private func handleIncomingURL(_ url: URL) {
+        if url.scheme?.lowercased() == "stikjit" {
+            let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            let bid = comps?.queryItems?.first(where: { $0.name == "bundle-id" })?.value ?? ""
+            let pidStr = comps?.queryItems?.first(where: { $0.name == "pid" })?.value ?? "0"
+            let pid = UInt64(pidStr) ?? 0
+            let pairingPath = store.documentsDir.appendingPathComponent("direct_pairing.mobiledevicepairing").path
+            store.selectedTab = .settings
+            Task { @MainActor in
+                let ok = await store.jitManager.enableJIT(for: bid, pid: pid, pairingPath: pairingPath)
+                if ok, bid.lowercased().contains("livecontainer") {
+                    if let lcURL = URL(string: "livecontainer://"), UIApplication.shared.canOpenURL(lcURL) {
+                        await UIApplication.shared.open(lcURL)
+                    } else if let lc2URL = URL(string: "livecontainer2://"), UIApplication.shared.canOpenURL(lc2URL) {
+                        await UIApplication.shared.open(lc2URL)
+                    }
+                }
+            }
+            return
+        }
         if url.scheme?.lowercased() == "sidekitelite" {
             let action = (url.host ?? url.path).lowercased()
             if action.contains("renew") {
