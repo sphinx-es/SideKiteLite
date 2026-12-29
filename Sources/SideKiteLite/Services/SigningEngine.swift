@@ -285,6 +285,15 @@ final class AppStoreState: ObservableObject {
                 apps[idx].expiresAt = Calendar.current.date(byAdding: .day, value: 7, to: Date())
                 RenewalScheduler.shared.scheduleExpirationAlert(for: apps[idx])
             }
+            let currentSelfBID = Bundle.main.bundleIdentifier ?? "com.zhosix.sidekite.lite"
+            if effectiveBundleID == currentSelfBID || effectiveBundleID == "com.zhosix.sidekite.lite" || currentSelfBID.hasPrefix(effectiveBundleID + ".") {
+                let newSelfExpiry = Calendar.current.date(byAdding: .day, value: 7, to: Date())
+                selfExpiresAt = newSelfExpiry
+                selfRenewalError = nil
+                if let ts = newSelfExpiry?.timeIntervalSince1970 {
+                    UserDefaults.standard.set(ts, forKey: "sidekite_self_expires_at")
+                }
+            }
             saveState()
             signingState = .completed("已通过 \(account.appleID) 真签名并安装到设备")
         } catch {
@@ -541,6 +550,15 @@ final class AppStoreState: ObservableObject {
                 apps[idx].certificateID = certificate.id
                 apps[idx].profileID = profile.id
                 RenewalScheduler.shared.scheduleExpirationAlert(for: apps[idx])
+            }
+            let currentSelfBID = Bundle.main.bundleIdentifier ?? "com.zhosix.sidekite.lite"
+            if effectiveBundleID == currentSelfBID || effectiveBundleID == "com.zhosix.sidekite.lite" || currentSelfBID.hasPrefix(effectiveBundleID + ".") {
+                let newSelfExpiry = Calendar.current.date(byAdding: .day, value: 7, to: Date())
+                selfExpiresAt = newSelfExpiry
+                selfRenewalError = nil
+                if let ts = newSelfExpiry?.timeIntervalSince1970 {
+                    UserDefaults.standard.set(ts, forKey: "sidekite_self_expires_at")
+                }
             }
             saveState()
             signingState = .completed("已通过 P12 证书真签名并免 VPN 安装到设备")

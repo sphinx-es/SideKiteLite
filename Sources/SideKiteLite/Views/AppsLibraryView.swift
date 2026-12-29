@@ -148,13 +148,16 @@ struct AppsLibraryView: View {
                 .padding(.vertical, 4)
             }
 
+            let installedApps = store.apps.filter { $0.lastSignedAt != nil }
+            let importedApps = store.apps.filter { $0.lastSignedAt == nil }
+
             if store.apps.isEmpty {
                 Section {
                     VStack(spacing: 10) {
                         Image(systemName: "square.stack.3d.up")
                             .font(.system(size: 36, weight: .light))
                             .foregroundStyle(.secondary)
-                        Text("暂无其他导入应用")
+                        Text("暂无其他应用")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.secondary)
                         Text("点击右上角 + 导入 .ipa 进行本地签名安装")
@@ -165,84 +168,112 @@ struct AppsLibraryView: View {
                     .padding(.vertical, 28)
                 }
             } else {
-                Section("已导入应用") {
-                    ForEach(store.apps) { app in
-                        HStack(alignment: .center, spacing: 12) {
-                            SideKiteIconBadge(systemName: "app.badge.checkmark", color: .indigo)
-
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(app.displayName)
-                                    .font(.body.weight(.semibold))
-                                    .lineLimit(1)
-                                Text("\(app.bundleID) · v\(app.version)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-
-                                HStack(spacing: 6) {
-                                    if let expiresAt = app.expiresAt {
-                                        TimelineView(.periodic(from: .now, by: 1.0)) { context in
-                                            Text(formatRemainingTime(until: expiresAt, now: context.date))
-                                                .font(.caption2.monospacedDigit())
-                                                .foregroundStyle(expiresAt <= context.date ? .red : .green)
-                                        }
-                                    }
-                                    if let err = store.appRenewalErrors[app.id] {
-                                        Text(app.expiresAt != nil ? "· 续签失败：\(err)" : "续签失败：\(err)")
-                                            .font(.caption2)
-                                            .foregroundStyle(.red)
-                                            .lineLimit(1)
-                                            .truncationMode(.tail)
-                                    }
-                                }
-                            }
-
-                            Spacer(minLength: 8)
-
-                            if app.lastSignedAt != nil {
-                                HStack(spacing: 6) {
-                                    Button {
-                                        selectedAppForSigning = app
-                                    } label: {
-                                        Image(systemName: "slider.horizontal.3")
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .buttonBorderShape(.capsule)
-                                    .controlSize(.small)
-                                    .disabled(store.isBatchRenewing)
-
-                                    Button("续签") {
-                                        Task {
-                                            await store.renewSingleApp(app) {
-                                                renew2FACode = ""
-                                                showRenew2FAAlert = true
-                                            }
-                                        }
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                    .buttonBorderShape(.capsule)
-                                    .controlSize(.small)
-                                    .disabled(store.isBatchRenewing)
-                                }
-                            } else {
-                                Button("签名") {
-                                    selectedAppForSigning = app
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .buttonBorderShape(.capsule)
-                                .controlSize(.small)
-                            }
+                if !installedApps.isEmpty {
+                    Section("已安装应用") {
+                        ForEach(installedApps) { app in
+                            appRowView(app: app, isInstalled: true)
                         }
-                        .padding(.vertical, 4)
+                        .onDelete { offsets in
+                            offsets.map { installedApps[$0] }.forEach(store.deleteApp)
+                        }
                     }
-                    .onDelete { offsets in
-                        offsets.map { store.apps[$0] }.forEach(store.deleteApp)
+                }
+
+                if !importedApps.isEmpty {
+                    Section("已导入应用") {
+                        ForEach(importedApps) { app in
+                            appRowView(app: app, isInstalled: false)
+                        }
+                        .onDelete { offsets in
+                            offsets.map { importedApps[$0] }.forEach(store.deleteApp)
+                        }
                     }
                 }
             }
         }
         .listStyle(.insetGrouped)
+    }
+
+    @ViewBuilder
+    private func appRowView(app: ManagedApp, isInstalled: Bool) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            SideKiteIconBadge(
+                systemName: isInstalled ? "app.badge.checkmark" : "doc.zipper",
+                color: isInstalled ? .indigo : .orange
+            )
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(app.displayName)
+                    .font(.body.weight(.semibold))
+                    .lineLimit(1)
+                Text("\(app.bundleID) · v\(app.version)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                HStack(spacing: 6) {
+                    if let expiresAt = app.expiresAt {
+                        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+                            Text(formatRemainingTime(until: expiresAt, now: context.date))
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(expiresAt <= context.date ? .red : .green)
+                        }
+                    } else if !isInstalled {
+                        Text("已导入 · 待签名安装")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                    }
+                    if let err = store.appRenewalErrors[app.id] {
+                        Text(app.expiresAt != nil ? "· 续签失败：\(err)" : "续签失败：\(err)")
+                            .font(.caption2)
+                            .foregroundStyle(.red)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            if isInstalled {
+                Button("续签") {
+                    Task {
+                        await store.renewSingleApp(app) {
+                            renew2FACode = ""
+                            showRenew2FAAlert = true
+                        }
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .disabled(store.isBatchRenewing)
+            } else {
+                Button {
+                    selectedAppForSigning = app
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+            }
+        }
+        .padding(.vertical, 4)
+        .contextMenu {
+            Button {
+                selectedAppForSigning = app
+            } label: {
+                Label("重新签名 / 修改配置", systemImage: "signature")
+            }
+            Button(role: .destructive) {
+                store.deleteApp(app)
+            } label: {
+                Label("删除", systemImage: "trash")
+            }
+        }
     }
 
     private func formatRemainingTime(until expiresAt: Date, now: Date) -> String {
