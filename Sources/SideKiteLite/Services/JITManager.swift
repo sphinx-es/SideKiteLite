@@ -138,7 +138,7 @@ final class JITManager: ObservableObject {
         defer { isRunningJIT = false }
 
         let ddiPath = ddiDirectory.path
-        let result: Result<String, String> = await withCheckedContinuation { continuation in
+        let result: (String?, String?) = await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 var errPtr: UnsafeMutablePointer<CChar>?
                 let outPtr = pairingPath.withCString { pairC in
@@ -151,23 +151,22 @@ final class JITManager: ObservableObject {
                 if let outPtr {
                     let msg = String(cString: outPtr)
                     sidekite_free_cstr(outPtr)
-                    continuation.resume(returning: .success(msg))
+                    continuation.resume(returning: (msg, nil))
                 } else {
                     let err = errPtr.map { String(cString: $0) } ?? "开启 JIT 失败"
                     if let errPtr { sidekite_free_cstr(errPtr) }
-                    continuation.resume(returning: .failure(err))
+                    continuation.resume(returning: (nil, err))
                 }
             }
         }
 
-        switch result {
-        case .success(let msg):
+        if let msg = result.0 {
             ddiMounted = true
             lastJITSuccess = true
             lastJITMessage = msg
-        case .failure(let err):
+        } else {
             lastJITSuccess = false
-            lastJITMessage = err
+            lastJITMessage = result.1 ?? "开启 JIT 失败"
         }
     }
 }
