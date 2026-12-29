@@ -20,6 +20,17 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v4
 
+      - name: 缓存 Rust iOS 编译产物
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            RustAuthBridge/target
+          key: ${{ runner.os }}-rust-ios-${{ hashFiles('RustAuthBridge/Cargo.toml', 'RustAuthBridge/Cargo.lock', 'RustAuthBridge/src/**') }}
+          restore-keys: |
+            ${{ runner.os }}-rust-ios-
+
       - name: 安装 Rust iOS 目标并编译 iloader 登录静态库
         run: |
           rustup target add aarch64-apple-ios
@@ -27,8 +38,14 @@ jobs:
           mkdir -p Libs
           cp RustAuthBridge/target/aarch64-apple-ios/release/libsidekite_auth_bridge.a Libs/
 
-      - name: 安装 XcodeGen
-        run: brew install xcodegen
+      - name: 安装 XcodeGen (预编译包)
+        run: |
+          curl -sSL https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o /tmp/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen_bin
+          chmod +x /tmp/xcodegen_bin/xcodegen/bin/xcodegen
+          sudo mkdir -p /usr/local/bin
+          sudo ln -sf /tmp/xcodegen_bin/xcodegen/bin/xcodegen /usr/local/bin/xcodegen
+          xcodegen --version
 
       - name: 生成 Xcode 工程
         run: xcodegen generate
