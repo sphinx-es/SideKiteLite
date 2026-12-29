@@ -2064,7 +2064,18 @@ pub extern "C" fn sidekite_list_jit_capable_apps(
                     .and_then(|e| e.get("get-task-allow"))
                     .and_then(|v| v.as_boolean())
                     .unwrap_or(false);
-                if !has_get_task_allow {
+                let signer = dict
+                    .get("SignerIdentity")
+                    .and_then(|v| v.as_string())
+                    .unwrap_or("");
+                let is_dev_signed = signer.contains("Apple Development") || signer.contains("iPhone Developer");
+                let is_app_store = dict.contains_key("ItemID")
+                    || dict.contains_key("ApplicationDSID")
+                    || dict.contains_key("DownloaderDSID");
+                if !has_get_task_allow && !is_dev_signed && is_app_store {
+                    continue;
+                }
+                if !has_get_task_allow && !is_dev_signed && signer.contains("Apple iPhone OS Application Signing") {
                     continue;
                 }
                 let name = dict
