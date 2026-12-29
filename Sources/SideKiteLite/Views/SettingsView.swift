@@ -144,7 +144,7 @@ struct SettingsView: View {
                         .disabled(jitManager.isCheckingDDI)
                     }
                 } footer: {
-                    Text("已内置通用 Personalized DDI：点击「开启 JIT」时若设备尚未挂载，程序会直接使用内置镜像自动完成挂载。")
+                    Text("已内置通用 Personalized DDI：点击「开启 JIT」时若设备尚未挂载，程序会直接使用内置镜像自动完成挂载。\n\nLiveContainer 联动：在 LiveContainer「设置 → JIT → JIT 启用工具」中选择 StikDebug（勿同时安装原版 StikDebug），在容器内启动需 JIT 的应用时即可自动跳转本程序激活 JIT 并切回。")
                 }
             }
             .listStyle(.insetGrouped)
