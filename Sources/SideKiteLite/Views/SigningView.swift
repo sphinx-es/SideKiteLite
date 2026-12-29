@@ -3,11 +3,6 @@ import UniformTypeIdentifiers
 
 struct SigningView: View {
     @EnvironmentObject var store: AppStoreState
-    @State private var showP12Importer = false
-    @State private var showProfileImporter = false
-    @State private var pendingP12URL: URL?
-    @State private var p12Password = ""
-    @State private var showPasswordAlert = false
     @State private var errorMessage: String?
 
     @State private var showAppleIDSheet = false
@@ -45,38 +40,12 @@ struct SigningView: View {
                     }
 
                     Button {
-                        showP12Importer = true
-                    } label: {
-                        HStack(spacing: 12) {
-                            SideKiteIconBadge(systemName: "key.fill", color: .blue)
-                            Text("导入 P12 签名证书")
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            Text("\(store.certificates.count)")
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-
-                    Button {
-                        showProfileImporter = true
-                    } label: {
-                        HStack(spacing: 12) {
-                            SideKiteIconBadge(systemName: "doc.badge.gearshape.fill", color: .teal)
-                            Text("导入描述文件 (.mobileprovision)")
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            Text("\(store.profiles.count)")
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-
-                    Button {
                         fetchP12Password = ""
                         showFetchCertAlert = true
                     } label: {
                         HStack(spacing: 12) {
                             SideKiteIconBadge(systemName: "arrow.down.doc.fill", color: .orange)
-                            Text(isFetchingCerts ? "正在从 Apple ID 拉取..." : "从已登录 Apple ID 拉取 .p12 与描述文件")
+                            Text(isFetchingCerts ? "正在从 Apple ID 拉取 .p12..." : "从已登录 Apple ID 拉取 .p12 证书")
                                 .foregroundStyle(.primary)
                             Spacer()
                             if isFetchingCerts {
@@ -119,7 +88,7 @@ struct SigningView: View {
                 }
 
                 if !store.certificates.isEmpty {
-                    Section("已导入 P12 证书") {
+                    Section("已拉取 P12 证书") {
                         ForEach(store.certificates) { cert in
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 3) {
@@ -153,75 +122,10 @@ struct SigningView: View {
                     }
                 }
 
-                if !store.profiles.isEmpty {
-                    Section("已导入描述文件") {
-                        ForEach(store.profiles) { prof in
-                            HStack(spacing: 12) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(prof.name)
-                                        .font(.body.weight(.medium))
-                                    Text("Team: \(prof.teamIdentifier) · \(prof.bundleIDPattern)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                let profURL = store.documentsDir.appendingPathComponent("Certs/\(prof.fileName)")
-                                if FileManager.default.fileExists(atPath: profURL.path) {
-                                    ShareLink(item: profURL) {
-                                        Image(systemName: "square.and.arrow.up")
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .buttonBorderShape(.capsule)
-                                    .controlSize(.small)
-                                }
-                                Button("删除", role: .destructive) {
-                                    store.deleteProfile(prof)
-                                }
-                                .buttonStyle(.bordered)
-                                .buttonBorderShape(.capsule)
-                                .controlSize(.small)
-                            }
-                        }
-                        .onDelete { offsets in
-                            offsets.map { store.profiles[$0] }.forEach(store.deleteProfile)
-                        }
-                    }
-                }
             }
             .listStyle(.insetGrouped)
             .navigationTitle("账号")
             .navigationBarTitleDisplayMode(.inline)
-            .sheet(isPresented: $showP12Importer) {
-                DocumentPickerSheet(allowedTypes: [UTType(filenameExtension: "p12") ?? .data, .data]) { urls in
-                    guard let url = urls.first else { return }
-                    pendingP12URL = url
-                    p12Password = ""
-                    showPasswordAlert = true
-                }
-            }
-            .sheet(isPresented: $showProfileImporter) {
-                DocumentPickerSheet(allowedTypes: [UTType(filenameExtension: "mobileprovision") ?? .data, .data]) { urls in
-                    guard let url = urls.first else { return }
-                    do {
-                        try store.importProfile(from: url)
-                    } catch {
-                        errorMessage = error.localizedDescription
-                    }
-                }
-            }
-            .alert("输入 P12 密码", isPresented: $showPasswordAlert) {
-                SecureField("无密码可留空", text: $p12Password)
-                Button("取消", role: .cancel) { pendingP12URL = nil }
-                Button("导入") {
-                    guard let url = pendingP12URL else { return }
-                    do {
-                        try store.importP12(from: url, password: p12Password)
-                    } catch {
-                        errorMessage = error.localizedDescription
-                    }
-                    pendingP12URL = nil
-                }
-            }
             .sheet(isPresented: $showAppleIDSheet) {
                 NavigationStack {
                     Form {
@@ -307,7 +211,7 @@ struct SigningView: View {
             } message: {
                 Text(errorMessage ?? "")
             }
-            .alert("拉取 .p12 与描述文件", isPresented: $showFetchCertAlert) {
+            .alert("拉取 .p12 证书", isPresented: $showFetchCertAlert) {
                 SecureField("设置导出 .p12 密码（可留空）", text: $fetchP12Password)
                 Button("取消", role: .cancel) {}
                 Button("开始拉取") {
@@ -323,14 +227,14 @@ struct SigningView: View {
                                 fetch2FACode = ""
                                 showFetch2FAAlert = true
                             }
-                            errorMessage = "已成功从 \(account.appleID) 拉取并保存 .p12 证书与 .mobileprovision 描述文件。"
+                            errorMessage = "已成功从 \(account.appleID) 拉取并保存 .p12 证书。"
                         } catch {
                             errorMessage = error.localizedDescription
                         }
                     }
                 }
             } message: {
-                Text("将使用当前已登录的 Apple ID 申请/读取开发证书与描述文件，并保存到本地列表（可点击右侧分享按钮导出）。")
+                Text("将使用当前已登录的 Apple ID 申请/读取开发证书并保存为 .p12（可点击右侧分享按钮导出给 LiveContainer 使用）。")
             }
             .alert("输入 Apple ID 双重认证码", isPresented: $showFetch2FAAlert) {
                 TextField("6 位验证码", text: $fetch2FACode)

@@ -824,7 +824,11 @@ pub extern "C" fn sidekite_iloader_export_cert_and_profile(
     } else {
         unsafe { CStr::from_ptr(p12_password) }.to_string_lossy().into_owned()
     };
-    let profile_path_str = unsafe { CStr::from_ptr(out_profile_path) }.to_string_lossy().into_owned();
+    let profile_path_str = if out_profile_path.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(out_profile_path) }.to_string_lossy().trim().to_string()
+    };
     let bundle_opt = if bundle_id.is_null() {
         None
     } else {
@@ -896,6 +900,10 @@ pub extern "C" fn sidekite_iloader_export_cert_and_profile(
                 .map_err(|e| format!("导出 .p12 失败: {e}"))?;
             fs::write(&p12_path_str, &p12_bytes)
                 .map_err(|e| format!("写入 .p12 文件失败: {e}"))?;
+
+            if profile_path_str.is_empty() {
+                return Ok(());
+            }
 
             let app_ids_resp = dev_session
                 .list_app_ids(&team, None)

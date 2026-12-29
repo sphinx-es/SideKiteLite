@@ -153,7 +153,7 @@ final class AppStoreState: ObservableObject {
                 account: account,
                 p12Path: p12URL.path,
                 p12Password: p12Password,
-                profilePath: profileURL.path,
+                profilePath: "",
                 bundleID: bundleID,
                 onTwoFactorRequested: onTwoFactorRequested
             )
@@ -162,16 +162,10 @@ final class AppStoreState: ObservableObject {
                 password: p12Password,
                 savedFileName: p12FileName
             )
-            let profile = try CertificateManager.parseProvisioningProfile(
-                from: profileURL,
-                savedFileName: profileFileName
-            )
             certificates.insert(cert, at: 0)
-            profiles.insert(profile, at: 0)
             saveState()
         } catch {
             try? fileManager.removeItem(at: p12URL)
-            try? fileManager.removeItem(at: profileURL)
             throw error
         }
     }

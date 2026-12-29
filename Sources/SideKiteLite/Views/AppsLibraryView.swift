@@ -295,20 +295,13 @@ private struct SignSheetView: View {
     @Environment(\.dismiss) private var dismiss
 
     let app: ManagedApp
-    @State private var useAppleID = true
     @State private var selectedAccountID: UUID?
-    @State private var selectedCertID: UUID?
-    @State private var selectedProfileID: UUID?
     @State private var options = SigningOptions()
     @State private var show2FAAlert = false
     @State private var twoFactorCode = ""
 
     private var canStartSigning: Bool {
-        if useAppleID {
-            return selectedAccountID != nil
-        } else {
-            return selectedCertID != nil && selectedProfileID != nil
-        }
+        selectedAccountID != nil
     }
 
     var body: some View {
@@ -320,38 +313,14 @@ private struct SignSheetView: View {
                     LabeledContent("版本", value: "\(app.version) (\(app.buildNumber))")
                 }
 
-                Section("签名方式") {
-                    Picker("凭据类型", selection: $useAppleID) {
-                        Text("已登录 Apple ID（免 P12）").tag(true)
-                        Text("手动 P12 + 描述文件").tag(false)
-                    }
-                    .pickerStyle(.segmented)
-
-                    if useAppleID {
-                        if store.accounts.isEmpty {
-                            Text("请先在「账号」页登录 Apple ID 账号")
-                                .foregroundStyle(.red)
-                        } else {
-                            Picker("Apple ID 账号", selection: $selectedAccountID) {
-                                ForEach(store.accounts) { acc in
-                                    Text("\(acc.appleID) (\(acc.teamID))").tag(Optional(acc.id))
-                                }
-                            }
-                        }
+                Section("签名账号") {
+                    if store.accounts.isEmpty {
+                        Text("请先在「账号」页登录 Apple ID 账号")
+                            .foregroundStyle(.red)
                     } else {
-                        if store.certificates.isEmpty || store.profiles.isEmpty {
-                            Text("请先在「账号」页导入 .p12 证书与 .mobileprovision 描述文件")
-                                .foregroundStyle(.red)
-                        } else {
-                            Picker("P12 证书", selection: $selectedCertID) {
-                                ForEach(store.certificates) { cert in
-                                    Text(cert.commonName).tag(Optional(cert.id))
-                                }
-                            }
-                            Picker("描述文件", selection: $selectedProfileID) {
-                                ForEach(store.profiles) { prof in
-                                    Text("\(prof.name) (\(prof.teamIdentifier))").tag(Optional(prof.id))
-                                }
+                        Picker("Apple ID 账号", selection: $selectedAccountID) {
+                            ForEach(store.accounts) { acc in
+                                Text("\(acc.appleID) (\(acc.teamID))").tag(Optional(acc.id))
                             }
                         }
                     }
@@ -381,14 +350,11 @@ private struct SignSheetView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("开始") {
                         Task {
-                            if useAppleID, let acc = store.accounts.first(where: { $0.id == selectedAccountID }) {
+                            if let acc = store.accounts.first(where: { $0.id == selectedAccountID }) {
                                 await store.signAndInstallWithAppleID(app: app, account: acc, options: options) {
                                     twoFactorCode = ""
                                     show2FAAlert = true
                                 }
-                            } else if let cert = store.certificates.first(where: { $0.id == selectedCertID }),
-                                      let prof = store.profiles.first(where: { $0.id == selectedProfileID }) {
-                                await store.signAndInstall(app: app, certificate: cert, profile: prof, options: options)
                             }
                         }
                     }
@@ -397,9 +363,6 @@ private struct SignSheetView: View {
             }
             .onAppear {
                 selectedAccountID = store.accounts.first?.id
-                selectedCertID = store.certificates.first?.id
-                selectedProfileID = store.profiles.first?.id
-                useAppleID = !store.accounts.isEmpty || (store.certificates.isEmpty && store.profiles.isEmpty)
             }
             .alert("输入 Apple ID 双重认证码", isPresented: $show2FAAlert) {
                 TextField("6 位验证码", text: $twoFactorCode)
