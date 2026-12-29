@@ -22,7 +22,7 @@ struct SigningView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("账号与证书") {
+                Section {
                     Button {
                         authStatusText = ""
                         needsTwoFactor = false
