@@ -26,6 +26,7 @@ final class JITManager: ObservableObject {
 
     private let ddiFileNames = ["BuildManifest.plist", "Image.dmg.trustcache", "Image.dmg"]
     private let ddiBasePaths = [
+        "https://cdn.jsdelivr.net/gh/doronz88/DeveloperDiskImage@main/PersonalizedImages/Xcode_iOS_DDI_Personalized/",
         "https://raw.githubusercontent.com/doronz88/DeveloperDiskImage/main/PersonalizedImages/Xcode_iOS_DDI_Personalized/",
         "https://ghfast.top/https://raw.githubusercontent.com/doronz88/DeveloperDiskImage/main/PersonalizedImages/Xcode_iOS_DDI_Personalized/"
     ]
@@ -43,7 +44,32 @@ final class JITManager: ObservableObject {
     }
 
     init() {
+        copyBundledDDIIfPresent()
+        refreshLocalDDIFiles()
+    }
+
+    func refreshLocalDDIFiles() {
         refreshLocalDDICacheState()
+    }
+
+    private func copyBundledDDIIfPresent() {
+        guard let resURL = Bundle.main.resourceURL else { return }
+        let fm = FileManager.default
+        let candidateDirs = [
+            resURL.appendingPathComponent("DDI", isDirectory: true),
+            resURL
+        ]
+        for fileName in ddiFileNames {
+            let destURL = ddiDirectory.appendingPathComponent(fileName)
+            if fm.fileExists(atPath: destURL.path) { continue }
+            for dir in candidateDirs {
+                let srcURL = dir.appendingPathComponent(fileName)
+                if fm.fileExists(atPath: srcURL.path) {
+                    try? fm.copyItem(at: srcURL, to: destURL)
+                    break
+                }
+            }
+        }
     }
 
     func refreshLocalDDICacheState() {

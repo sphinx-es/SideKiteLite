@@ -143,7 +143,7 @@ struct SettingsView: View {
                         .disabled(store.jitManager.isCheckingDDI)
                     }
                 } footer: {
-                    Text("无需手动导入 DDI 文件：点击「开启 JIT」时若设备尚未挂载，程序会自动从网络拉取通用 Personalized DDI 并完成挂载。")
+                    Text("已内置通用 Personalized DDI：点击「开启 JIT」时若设备尚未挂载，程序会直接使用内置镜像自动完成挂载。")
                 }
             }
             .listStyle(.insetGrouped)

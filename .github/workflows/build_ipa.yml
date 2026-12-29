@@ -20,6 +20,13 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v4
 
+      - name: 下载并内置通用 Personalized DDI
+        run: |
+          mkdir -p Resources/DDI
+          curl -fsSL https://raw.githubusercontent.com/doronz88/DeveloperDiskImage/main/PersonalizedImages/Xcode_iOS_DDI_Personalized/BuildManifest.plist -o Resources/DDI/BuildManifest.plist
+          curl -fsSL https://raw.githubusercontent.com/doronz88/DeveloperDiskImage/main/PersonalizedImages/Xcode_iOS_DDI_Personalized/Image.dmg.trustcache -o Resources/DDI/Image.dmg.trustcache
+          curl -fsSL https://raw.githubusercontent.com/doronz88/DeveloperDiskImage/main/PersonalizedImages/Xcode_iOS_DDI_Personalized/Image.dmg -o Resources/DDI/Image.dmg
+
       - name: 缓存 Rust iOS 编译产物
         uses: actions/cache@v4
         with:
