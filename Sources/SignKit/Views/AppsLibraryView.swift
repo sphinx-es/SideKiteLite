@@ -122,13 +122,12 @@ struct AppsLibraryView: View {
                                     .foregroundStyle(.tertiary)
                                     .lineLimit(1)
                             }
-                            if let err = store.selfRenewalError {
-                                Text("· 续签失败：\(err)")
-                                    .font(.caption2)
-                                    .foregroundStyle(.red)
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
-                            }
+                        }
+                        if let err = store.selfRenewalError {
+                            Text("续签失败：\(err)")
+                                .font(.caption2)
+                                .foregroundStyle(.red)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     Spacer(minLength: 8)
@@ -225,13 +224,12 @@ struct AppsLibraryView: View {
                             .foregroundStyle(.tertiary)
                             .lineLimit(1)
                     }
-                    if let err = store.appRenewalErrors[app.id] {
-                        Text(app.expiresAt != nil ? "· 续签失败：\(err)" : "续签失败：\(err)")
-                            .font(.caption2)
-                            .foregroundStyle(.red)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
+                }
+                if let err = store.appRenewalErrors[app.id] {
+                    Text("续签失败：\(err)")
+                        .font(.caption2)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
