@@ -92,7 +92,7 @@ struct SigningView: View {
                 }
 
                 if !store.certificates.isEmpty {
-                    Section {
+                    Section("已拉取 P12 证书") {
                         ForEach(store.certificates) { cert in
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 3) {
@@ -123,10 +123,6 @@ struct SigningView: View {
                         .onDelete { offsets in
                             offsets.map { store.certificates[$0] }.forEach(store.deleteCertificate)
                         }
-                    } header: {
-                        Text("已拉取 P12 证书")
-                    } footer: {
-                        Text("点击右侧分享按钮即可将 .p12 导出导入到 LiveContainer，用于开启 LiveContainer 的免 JIT 模式。")
                     }
                 }
 
