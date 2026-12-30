@@ -51,7 +51,7 @@ struct ToolsView: View {
                 } header: {
                     Text("免 VPN 直连配对")
                 } footer: {
-                    Text("导入经典直连配对文件（UDID 命名的 .plist 或 .mobiledevicepairing）。连接 Wi-Fi 或个人热点即可免 VPN 直接签名安装与续签。")
+                    Text("导入电脑端工具（如 iloader）导出的配对文件（.plist 或 .mobiledevicepairing）。连接 Wi-Fi 或个人热点即可免 VPN 直接签名安装与续签。")
                 }
             }
             .listStyle(.insetGrouped)
