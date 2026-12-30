@@ -1,0 +1,11 @@
+[package]
+name = "win_appid_check"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+isideload = { path = "../RustAuthBridge/vendor/isideload", default-features = false, features = ["fs-storage", "tokio-mt"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+rootcause = "0.13.0"
+plist = "1.10"
