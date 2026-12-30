@@ -3,15 +3,12 @@ import UniformTypeIdentifiers
 
 private enum PairingImportTarget: Identifiable {
     case direct
-    case loopback
 
     var id: Int { hashValue }
 }
 
 struct ToolsView: View {
     @EnvironmentObject var store: AppStoreState
-    @Environment(\.openURL) private var openURL
-    @StateObject private var selfPairing = SelfPairingManager()
     @State private var activePairingImporter: PairingImportTarget?
     @State private var pairingErrorMessage: String?
 
@@ -56,103 +53,15 @@ struct ToolsView: View {
                 } footer: {
                     Text("导入经典直连配对文件（UDID 命名的 .plist 或 .mobiledevicepairing）。连接 Wi-Fi 或个人热点即可免 VPN 直接签名安装与续签。")
                 }
-
-                Section {
-                    HStack(spacing: 12) {
-                        SignKitIconBadge(systemName: "person.badge.key.fill", color: .indigo)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("iOS 27+ 本机自我配对")
-                                .font(.body.weight(.semibold))
-                            Text(selfPairing.statusText)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button(selfPairing.isPairing ? "停止" : "开始配对") {
-                            if selfPairing.isPairing {
-                                selfPairing.stopSelfPairing()
-                            } else {
-                                let dest = store.documentsDir.appendingPathComponent("pairing.mobiledevicepairing")
-                                selfPairing.startSelfPairing(saveDestination: dest) { fileName in
-                                    store.pairingFileName = fileName
-                                    store.saveState()
-                                }
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.small)
-                    }
-
-                    if selfPairing.isPairing && !selfPairing.pairingCode.isEmpty {
-                        HStack {
-                            Text("配对验证码")
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Text(selfPairing.pairingCode)
-                                .font(.system(size: 22, weight: .bold, design: .monospaced))
-                                .foregroundStyle(.tint)
-                        }
-                    }
-
-                    HStack(spacing: 12) {
-                        SignKitIconBadge(systemName: "globe", color: .teal)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("本地回环配对文件")
-                                .font(.body.weight(.medium))
-                            Text(store.pairingFileName ?? "未导入（UUID 命名 RpPairingFile）")
-                                .font(.caption)
-                                .foregroundStyle(store.pairingFileName == nil ? Color.secondary : Color.green)
-                                .lineLimit(1)
-                        }
-                        Spacer()
-                        Button(store.pairingFileName == nil ? "导入" : "更换") {
-                            activePairingImporter = .loopback
-                        }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.small)
-                    }
-
-                    if let udid = readSavedUDID(), !udid.isEmpty {
-                        HStack(spacing: 12) {
-                            SignKitIconBadge(systemName: "cpu", color: .teal)
-                            Text("本机 UDID")
-                            Spacer()
-                            Text(udid)
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                    }
-
-                    if store.pairingFileName != nil {
-                        Button(role: .destructive) {
-                            let dest = store.documentsDir.appendingPathComponent("pairing.mobiledevicepairing")
-                            try? FileManager.default.removeItem(at: dest)
-                            store.pairingFileName = nil
-                            store.saveState()
-                        } label: {
-                            HStack(spacing: 12) {
-                                SignKitIconBadge(systemName: "trash", color: .red)
-                                Text("移除回环配对")
-                            }
-                        }
-                    }
-                } header: {
-                    Text("本地回环配对")
-                } footer: {
-                    Text("用于 RemotePairing / 本机自我配对文件。若同时导入了「免 VPN 直连配对文件」，签名安装时将优先使用免 VPN 直连通道。")
-                }
             }
             .listStyle(.insetGrouped)
             .navigationTitle("配对")
             .navigationBarTitleDisplayMode(.inline)
-            .sheet(item: $activePairingImporter) { target in
+            .sheet(item: $activePairingImporter) { _ in
                 DocumentPickerSheet(allowedTypes: [.data, .xml, .propertyList]) { urls in
                     guard let url = urls.first else { return }
                     do {
-                        try store.validateAndImportPairingFile(from: url, isDirect: target == .direct)
+                        try store.validateAndImportPairingFile(from: url, isDirect: true)
                     } catch {
                         pairingErrorMessage = error.localizedDescription
                     }
@@ -167,10 +76,5 @@ struct ToolsView: View {
                 Text(pairingErrorMessage ?? "")
             }
         }
-    }
-
-    private func readSavedUDID() -> String? {
-        let udidURL = store.documentsDir.appendingPathComponent("pairing.udid")
-        return try? String(contentsOf: udidURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
