@@ -318,8 +318,17 @@ private struct SignSheetView: View {
     @State private var show2FAAlert = false
     @State private var twoFactorCode = ""
 
+    private var isSigningInProgress: Bool {
+        switch store.signingState {
+        case .unpacking, .patchingPlist, .signing, .repacking, .installing:
+            return true
+        default:
+            return false
+        }
+    }
+
     private var canStartSigning: Bool {
-        selectedAccountID != nil
+        selectedAccountID != nil && !isSigningInProgress
     }
 
     var body: some View {
@@ -365,19 +374,38 @@ private struct SignSheetView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("关闭") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("开始") {
-                        Task {
-                            if let acc = store.accounts.first(where: { $0.id == selectedAccountID }) {
-                                await store.signAndInstallWithAppleID(app: app, account: acc, options: options) {
-                                    twoFactorCode = ""
-                                    show2FAAlert = true
-                                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    Task {
+                        if let acc = store.accounts.first(where: { $0.id == selectedAccountID }) {
+                            await store.signAndInstallWithAppleID(app: app, account: acc, options: options) {
+                                twoFactorCode = ""
+                                show2FAAlert = true
                             }
                         }
                     }
-                    .disabled(!canStartSigning)
+                } label: {
+                    HStack(spacing: 8) {
+                        if isSigningInProgress {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(.white)
+                            Text("正在签名安装...")
+                        } else {
+                            Text("开始签名安装")
+                        }
+                    }
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
                 }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.roundedRectangle(radius: 12))
+                .disabled(!canStartSigning)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.ultraThinMaterial)
             }
             .onAppear {
                 selectedAccountID = store.accounts.first?.id
