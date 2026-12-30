@@ -14,6 +14,8 @@ final class AppStoreState: ObservableObject {
     @Published var signingState: SigningTaskState = .idle
     @Published var batchRenewalStatus: String?
     @Published var isBatchRenewing = false
+    @Published var renewingSelf = false
+    @Published var renewingAppIDs: Set<UUID> = []
     @Published var selfRenewalError: String?
     @Published var appRenewalErrors: [UUID: String] = [:]
     @Published var directPairingFileName: String?
@@ -299,6 +301,14 @@ final class AppStoreState: ObservableObject {
         _ app: ManagedApp,
         onTwoFactorRequested: @escaping () -> Void
     ) async {
+        guard !isBatchRenewing, !renewingAppIDs.contains(app.id) else { return }
+        renewingAppIDs.insert(app.id)
+        isBatchRenewing = true
+        defer {
+            renewingAppIDs.remove(app.id)
+            isBatchRenewing = false
+        }
+
         if let certID = app.certificateID,
            let profID = app.profileID,
            let cert = certificates.first(where: { $0.id == certID }),
@@ -356,14 +366,25 @@ final class AppStoreState: ObservableObject {
     }
 
     func renewSelf(onTwoFactorRequested: @escaping () -> Void) async {
+        guard !isBatchRenewing, !renewingSelf else { return }
+        renewingSelf = true
+        isBatchRenewing = true
+        defer {
+            renewingSelf = false
+            isBatchRenewing = false
+        }
+
         selfRenewalError = nil
         let directPairingURL = documentsDir.appendingPathComponent("direct_pairing.mobiledevicepairing")
         let loopbackPairingURL = documentsDir.appendingPathComponent("pairing.mobiledevicepairing")
         let pairingURL: URL
+        let useBatchPath: Bool
         if fileManager.fileExists(atPath: directPairingURL.path) {
             pairingURL = directPairingURL
+            useBatchPath = true
         } else if fileManager.fileExists(atPath: loopbackPairingURL.path) {
             pairingURL = loopbackPairingURL
+            useBatchPath = false
         } else {
             let msg = "未导入配对文件"
             signingState = .failed("请先在「配对」页导入免 VPN 直连配对文件")
@@ -381,12 +402,21 @@ final class AppStoreState: ObservableObject {
         let selfBundleID = Bundle.main.bundleIdentifier ?? "com.signkit.app"
         signingState = .signing
         do {
-            try await AppleIDAuthService.shared.renewSelfProfile(
-                account: account,
-                pairingPath: pairingURL.path,
-                bundleID: selfBundleID,
-                onTwoFactorRequested: onTwoFactorRequested
-            )
+            if useBatchPath {
+                _ = try await AppleIDAuthService.shared.batchRenewProfiles(
+                    account: account,
+                    pairingPath: pairingURL.path,
+                    bundleIDs: [selfBundleID],
+                    onTwoFactorRequested: onTwoFactorRequested
+                )
+            } else {
+                try await AppleIDAuthService.shared.renewSelfProfile(
+                    account: account,
+                    pairingPath: pairingURL.path,
+                    bundleID: selfBundleID,
+                    onTwoFactorRequested: onTwoFactorRequested
+                )
+            }
             let newExpiry = Calendar.current.date(byAdding: .day, value: 7, to: Date())
             selfExpiresAt = newExpiry
             if let ts = newExpiry?.timeIntervalSince1970 {

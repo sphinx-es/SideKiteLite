@@ -131,12 +131,22 @@ struct AppsLibraryView: View {
                         }
                     }
                     Spacer(minLength: 8)
-                    Button("续签") {
+                    Button {
                         Task {
                             await store.renewSelf {
                                 renew2FACode = ""
                                 showRenew2FAAlert = true
                             }
+                        }
+                    } label: {
+                        if store.renewingSelf {
+                            HStack(spacing: 4) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text("续签中")
+                            }
+                        } else {
+                            Text("续签")
                         }
                     }
                     .buttonStyle(.borderedProminent)
@@ -236,12 +246,22 @@ struct AppsLibraryView: View {
             Spacer(minLength: 8)
 
             if isInstalled {
-                Button("续签") {
+                Button {
                     Task {
                         await store.renewSingleApp(app) {
                             renew2FACode = ""
                             showRenew2FAAlert = true
                         }
+                    }
+                } label: {
+                    if store.renewingAppIDs.contains(app.id) {
+                        HStack(spacing: 4) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text("续签中")
+                        }
+                    } else {
+                        Text("续签")
                     }
                 }
                 .buttonStyle(.borderedProminent)
