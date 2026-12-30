@@ -279,8 +279,8 @@ final class AppStoreState: ObservableObject {
                 apps[idx].expiresAt = Calendar.current.date(byAdding: .day, value: 7, to: Date())
                 RenewalScheduler.shared.scheduleExpirationAlert(for: apps[idx])
             }
-            let currentSelfBID = Bundle.main.bundleIdentifier ?? "com.zhosix.signkit"
-            if effectiveBundleID == currentSelfBID || effectiveBundleID == "com.zhosix.signkit" || currentSelfBID.hasPrefix(effectiveBundleID + ".") {
+            let currentSelfBID = Bundle.main.bundleIdentifier ?? "com.signkit.app"
+            if effectiveBundleID == currentSelfBID || effectiveBundleID == "com.signkit.app" || currentSelfBID.hasPrefix(effectiveBundleID + ".") {
                 let newSelfExpiry = Calendar.current.date(byAdding: .day, value: 7, to: Date())
                 selfExpiresAt = newSelfExpiry
                 selfRenewalError = nil
@@ -378,7 +378,7 @@ final class AppStoreState: ObservableObject {
             return
         }
 
-        let selfBundleID = Bundle.main.bundleIdentifier ?? "com.zhosix.signkit"
+        let selfBundleID = Bundle.main.bundleIdentifier ?? "com.signkit.app"
         signingState = .signing
         do {
             try await AppleIDAuthService.shared.renewSelfProfile(
@@ -427,7 +427,7 @@ final class AppStoreState: ObservableObject {
 
         let signedApps = apps.filter { $0.lastSignedAt != nil && $0.certificateID == nil }
         let targets = signedApps.isEmpty ? apps.filter { $0.certificateID == nil } : signedApps
-        let selfBundleID = Bundle.main.bundleIdentifier ?? "com.zhosix.signkit"
+        let selfBundleID = Bundle.main.bundleIdentifier ?? "com.signkit.app"
 
         var bundleIDs = targets.map { $0.bundleID }
         if !bundleIDs.contains(selfBundleID) {
@@ -545,8 +545,8 @@ final class AppStoreState: ObservableObject {
                 apps[idx].profileID = profile.id
                 RenewalScheduler.shared.scheduleExpirationAlert(for: apps[idx])
             }
-            let currentSelfBID = Bundle.main.bundleIdentifier ?? "com.zhosix.signkit"
-            if effectiveBundleID == currentSelfBID || effectiveBundleID == "com.zhosix.signkit" || currentSelfBID.hasPrefix(effectiveBundleID + ".") {
+            let currentSelfBID = Bundle.main.bundleIdentifier ?? "com.signkit.app"
+            if effectiveBundleID == currentSelfBID || effectiveBundleID == "com.signkit.app" || currentSelfBID.hasPrefix(effectiveBundleID + ".") {
                 let newSelfExpiry = Calendar.current.date(byAdding: .day, value: 7, to: Date())
                 selfExpiresAt = newSelfExpiry
                 selfRenewalError = nil

@@ -927,7 +927,7 @@ pub extern "C" fn signkit_iloader_export_cert_and_profile(
             } else if let Some(first) = app_ids_resp.app_ids.into_iter().next() {
                 first
             } else {
-                let default_id = format!("com.zhosix.signkit.{}", team.team_id);
+                let default_id = format!("com.signkit.app.{}", team.team_id);
                 dev_session
                     .add_app_id(&team, "SignKit", &default_id, None)
                     .await

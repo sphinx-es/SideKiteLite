@@ -7,7 +7,7 @@ import UserNotifications
 private final class PairingRelayPipe {
     private let inbound: NWConnection
     private let outbound: NWConnection
-    private let queue = DispatchQueue(label: "com.zhosix.signkit.pairing.relay")
+    private let queue = DispatchQueue(label: "com.signkit.app.pairing.relay")
 
     init(inbound: NWConnection, outbound: NWConnection) {
         self.inbound = inbound

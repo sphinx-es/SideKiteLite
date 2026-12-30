@@ -63,8 +63,8 @@
     <true/>
     <key>BGTaskSchedulerPermittedIdentifiers</key>
     <array>
-        <string>com.zhosix.signkit.appleid.renewal</string>
-        <string>com.zhosix.signkit.background.continued</string>
+        <string>com.signkit.app.appleid.renewal</string>
+        <string>com.signkit.app.background.continued</string>
     </array>
     <key>UIBackgroundModes</key>
     <array>
@@ -87,7 +87,7 @@
     <array>
         <dict>
             <key>CFBundleURLName</key>
-            <string>com.zhosix.signkit</string>
+            <string>com.signkit.app</string>
             <key>CFBundleURLSchemes</key>
             <array>
                 <string>signkit</string>

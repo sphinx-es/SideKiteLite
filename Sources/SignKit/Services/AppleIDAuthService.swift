@@ -523,7 +523,7 @@ final class AppleIDAuthService {
     }
 
     func savePasswordToKeychain(account: String, password: String) {
-        let service = "com.zhosix.signkit.appleid"
+        let service = "com.signkit.app.appleid"
         let passwordData = Data(password.utf8)
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -538,7 +538,7 @@ final class AppleIDAuthService {
     }
 
     func loadPasswordFromKeychain(account: String) -> String? {
-        let service = "com.zhosix.signkit.appleid"
+        let service = "com.signkit.app.appleid"
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -553,7 +553,7 @@ final class AppleIDAuthService {
     }
 
     func deletePasswordFromKeychain(account: String) {
-        let service = "com.zhosix.signkit.appleid"
+        let service = "com.signkit.app.appleid"
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,

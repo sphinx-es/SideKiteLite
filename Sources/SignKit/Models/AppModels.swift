@@ -2,10 +2,10 @@ import Foundation
 
 /// 共享常量配置（已移除软件源、越狱源、App Store、TestFlight 及小莺助手相关配置）
 enum AppConstants {
-    static let appGroupID = "group.com.zhosix.signkit"
+    static let appGroupID = "group.com.signkit.app"
     static let urlScheme = "signkit"
-    static let vpnExtensionBundleID = "com.zhosix.signkit.vpn"
-    static let renewalTaskID = "com.zhosix.signkit.appleid.renewal"
+    static let vpnExtensionBundleID = "com.signkit.app.vpn"
+    static let renewalTaskID = "com.signkit.app.appleid.renewal"
     static let defaultOTAPort: UInt16 = 8089
 }
 

@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 /// 分享面板导入扩展：接收外部传入的 .ipa / .p12 / .mobileprovision 并通过 App Group 传递给主程序
 final class ShareViewController: UIViewController {
-    private let appGroupID = "group.com.zhosix.signkit"
+    private let appGroupID = "group.com.signkit.app"
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)

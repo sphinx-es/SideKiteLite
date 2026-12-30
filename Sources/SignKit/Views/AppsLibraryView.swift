@@ -104,7 +104,7 @@ struct AppsLibraryView: View {
                         Text("SignKit（自身）")
                             .font(.body.weight(.semibold))
                             .lineLimit(1)
-                        Text(Bundle.main.bundleIdentifier ?? "com.zhosix.signkit")
+                        Text(Bundle.main.bundleIdentifier ?? "com.signkit.app")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
