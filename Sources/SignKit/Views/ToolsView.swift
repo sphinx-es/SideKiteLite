@@ -20,7 +20,7 @@ struct ToolsView: View {
             List {
                 Section {
                     HStack(spacing: 12) {
-                        SideKiteIconBadge(systemName: "bolt.horizontal.fill", color: .blue)
+                        SignKitIconBadge(systemName: "bolt.horizontal.fill", color: .blue)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("免 VPN 直连配对文件")
                                 .font(.body.weight(.semibold))
@@ -46,7 +46,7 @@ struct ToolsView: View {
                             store.saveState()
                         } label: {
                             HStack(spacing: 12) {
-                                SideKiteIconBadge(systemName: "trash", color: .red)
+                                SignKitIconBadge(systemName: "trash", color: .red)
                                 Text("移除直连配对")
                             }
                         }
@@ -59,7 +59,7 @@ struct ToolsView: View {
 
                 Section {
                     HStack(spacing: 12) {
-                        SideKiteIconBadge(systemName: "person.badge.key.fill", color: .indigo)
+                        SignKitIconBadge(systemName: "person.badge.key.fill", color: .indigo)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("iOS 27+ 本机自我配对")
                                 .font(.body.weight(.semibold))
@@ -96,7 +96,7 @@ struct ToolsView: View {
                     }
 
                     HStack(spacing: 12) {
-                        SideKiteIconBadge(systemName: "globe", color: .teal)
+                        SignKitIconBadge(systemName: "globe", color: .teal)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("本地回环配对文件")
                                 .font(.body.weight(.medium))
@@ -116,7 +116,7 @@ struct ToolsView: View {
 
                     if let udid = readSavedUDID(), !udid.isEmpty {
                         HStack(spacing: 12) {
-                            SideKiteIconBadge(systemName: "cpu", color: .teal)
+                            SignKitIconBadge(systemName: "cpu", color: .teal)
                             Text("本机 UDID")
                             Spacer()
                             Text(udid)
@@ -134,7 +134,7 @@ struct ToolsView: View {
                             store.saveState()
                         } label: {
                             HStack(spacing: 12) {
-                                SideKiteIconBadge(systemName: "trash", color: .red)
+                                SignKitIconBadge(systemName: "trash", color: .red)
                                 Text("移除回环配对")
                             }
                         }

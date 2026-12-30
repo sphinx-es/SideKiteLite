@@ -4,7 +4,7 @@ import Foundation
 /// 快捷指令动作：后台免 VPN 全部续签（无需打开 App）
 struct RenewAllAppsIntent: AppIntent, ProgressReportingIntent {
     static var title: LocalizedStringResource = "全部续签"
-    static var description = IntentDescription("免 VPN 自动续签所有已安装应用及 SideKite Lite 自身。")
+    static var description = IntentDescription("免 VPN 自动续签所有已安装应用及 SignKit 自身。")
     static var openAppWhenRun: Bool = false
 
     @MainActor
@@ -21,10 +21,10 @@ struct RenewAllAppsIntent: AppIntent, ProgressReportingIntent {
     }
 }
 
-/// 快捷指令动作：打开 SideKite Lite 并执行全部续签
+/// 快捷指令动作：打开 SignKit 并执行全部续签
 struct OpenAndRenewAllIntent: AppIntent, ProgressReportingIntent {
     static var title: LocalizedStringResource = "打开并全部续签"
-    static var description = IntentDescription("打开 SideKite Lite 并立即对所有已签名应用及自身执行续签。")
+    static var description = IntentDescription("打开 SignKit 并立即对所有已签名应用及自身执行续签。")
     static var openAppWhenRun: Bool = true
 
     @MainActor
@@ -42,7 +42,7 @@ struct OpenAndRenewAllIntent: AppIntent, ProgressReportingIntent {
     }
 }
 
-struct SideKiteShortcutsProvider: AppShortcutsProvider {
+struct SignKitShortcutsProvider: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: RenewAllAppsIntent(),

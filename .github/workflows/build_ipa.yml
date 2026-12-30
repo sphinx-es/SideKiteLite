@@ -1,4 +1,4 @@
-name: 构建 SideKite Lite IPA
+name: 构建 SignKit IPA
 
 on:
   workflow_dispatch:
@@ -43,7 +43,7 @@ jobs:
           rustup target add aarch64-apple-ios
           IPHONEOS_DEPLOYMENT_TARGET=17.0 cargo build --release --target aarch64-apple-ios --manifest-path RustAuthBridge/Cargo.toml
           mkdir -p Libs
-          cp RustAuthBridge/target/aarch64-apple-ios/release/libsidekite_auth_bridge.a Libs/
+          cp RustAuthBridge/target/aarch64-apple-ios/release/libsignkit_auth_bridge.a Libs/
 
       - name: 安装 XcodeGen (预编译包)
         run: |
@@ -58,8 +58,8 @@ jobs:
       - name: 编译无签名 App (arm64)
         run: |
           xcodebuild \
-            -project SideKiteLite.xcodeproj \
-            -scheme SideKiteLite \
+            -project SignKit.xcodeproj \
+            -scheme SignKit \
             -configuration Release \
             -sdk iphoneos \
             -arch arm64 \
@@ -72,12 +72,12 @@ jobs:
       - name: 打包为未签名 IPA
         run: |
           mkdir -p build/Payload
-          cp -R build/Release-iphoneos/SideKiteLite.app build/Payload/
+          cp -R build/Release-iphoneos/SignKit.app build/Payload/
           cd build
-          zip -r SideKiteLite_Unsigned.ipa Payload
+          zip -r SignKit_Unsigned.ipa Payload
 
       - name: 上传 IPA 产物
         uses: actions/upload-artifact@v4
         with:
-          name: SideKiteLite_Unsigned_IPA
-          path: build/SideKiteLite_Unsigned.ipa
+          name: SignKit_Unsigned_IPA
+          path: build/SignKit_Unsigned.ipa

@@ -30,7 +30,7 @@ struct SigningView: View {
                         showAppleIDSheet = true
                     } label: {
                         HStack(spacing: 12) {
-                            SideKiteIconBadge(systemName: "person.crop.circle.badge.checkmark", color: .indigo)
+                            SignKitIconBadge(systemName: "person.crop.circle.badge.checkmark", color: .indigo)
                             Text("登录 Apple ID 账号")
                                 .foregroundStyle(.primary)
                             Spacer()
@@ -44,7 +44,7 @@ struct SigningView: View {
                         showFetchCertAlert = true
                     } label: {
                         HStack(spacing: 12) {
-                            SideKiteIconBadge(systemName: "arrow.down.doc.fill", color: .orange)
+                            SignKitIconBadge(systemName: "arrow.down.doc.fill", color: .orange)
                             Text(isFetchingCerts ? "正在从 Apple ID 拉取 .p12..." : "从已登录 Apple ID 拉取 .p12 证书")
                                 .foregroundStyle(.primary)
                             Spacer()
@@ -64,7 +64,7 @@ struct SigningView: View {
                     Section("已登录 Apple ID") {
                         ForEach(store.accounts) { acc in
                             HStack(spacing: 12) {
-                                SideKiteIconBadge(systemName: "checkmark.seal.fill", color: .green)
+                                SignKitIconBadge(systemName: "checkmark.seal.fill", color: .green)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(acc.appleID)
                                         .font(.body.weight(.semibold))

@@ -5,7 +5,7 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>zh_CN</string>
     <key>CFBundleDisplayName</key>
-    <string>SideKite Lite</string>
+    <string>SignKit</string>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key>
@@ -63,8 +63,8 @@
     <true/>
     <key>BGTaskSchedulerPermittedIdentifiers</key>
     <array>
-        <string>com.zhosix.sidekite.lite.appleid.renewal</string>
-        <string>com.zhosix.sidekite.lite.background.continued</string>
+        <string>com.zhosix.signkit.appleid.renewal</string>
+        <string>com.zhosix.signkit.background.continued</string>
     </array>
     <key>UIBackgroundModes</key>
     <array>
@@ -87,10 +87,10 @@
     <array>
         <dict>
             <key>CFBundleURLName</key>
-            <string>com.zhosix.sidekite.lite</string>
+            <string>com.zhosix.signkit</string>
             <key>CFBundleURLSchemes</key>
             <array>
-                <string>sidekitelite</string>
+                <string>signkit</string>
                 <string>stikjit</string>
             </array>
         </dict>

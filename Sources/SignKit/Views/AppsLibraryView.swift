@@ -99,12 +99,12 @@ struct AppsLibraryView: View {
         List {
             Section("本应用") {
                 HStack(alignment: .center, spacing: 12) {
-                    SideKiteIconBadge(systemName: "paperplane.fill", color: .blue)
+                    SignKitIconBadge(systemName: "paperplane.fill", color: .blue)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("SideKite Lite（自身）")
+                        Text("SignKit（自身）")
                             .font(.body.weight(.semibold))
                             .lineLimit(1)
-                        Text(Bundle.main.bundleIdentifier ?? "com.zhosix.sidekite.lite")
+                        Text(Bundle.main.bundleIdentifier ?? "com.zhosix.signkit")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -197,7 +197,7 @@ struct AppsLibraryView: View {
     @ViewBuilder
     private func appRowView(app: ManagedApp, isInstalled: Bool) -> some View {
         HStack(alignment: .center, spacing: 12) {
-            SideKiteIconBadge(
+            SignKitIconBadge(
                 systemName: isInstalled ? "app.badge.checkmark" : "doc.zipper",
                 color: isInstalled ? .indigo : .orange
             )

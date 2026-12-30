@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct SideKiteLiteApp: App {
+struct SignKitApp: App {
     @StateObject private var store = AppStoreState.shared
 
     init() {
@@ -45,7 +45,7 @@ struct SideKiteLiteApp: App {
             }
             return
         }
-        if url.scheme?.lowercased() == "sidekitelite" {
+        if url.scheme?.lowercased() == "signkit" {
             let action = (url.host ?? url.path).lowercased()
             if action.contains("renew") {
                 store.selectedTab = .apps

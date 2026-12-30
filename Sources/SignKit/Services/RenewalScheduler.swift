@@ -46,7 +46,7 @@ final class RenewalScheduler {
 
         let content = UNMutableNotificationContent()
         content.title = "签名即将到期"
-        content.body = "\(app.displayName) 将在 24 小时内过期，请打开 SideKite Lite 点击全部续签。"
+        content.body = "\(app.displayName) 将在 24 小时内过期，请打开 SignKit 点击全部续签。"
         content.sound = .default
 
         let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: triggerDate)
@@ -55,7 +55,7 @@ final class RenewalScheduler {
         UNUserNotificationCenter.current().add(req)
     }
 
-    private let batchResultNotificationID = "sidekite_batch_renew_result"
+    private let batchResultNotificationID = "signkit_batch_renew_result"
 
     /// 批量续签结束后直接发送 1 条结果通知（不发过程通知，不放声音）
     func notifyBatchRenewalResult(success: Bool, statusText: String) {
@@ -63,7 +63,7 @@ final class RenewalScheduler {
         center.removeDeliveredNotifications(withIdentifiers: [batchResultNotificationID])
 
         let content = UNMutableNotificationContent()
-        content.title = success ? "SideKite Lite 全部续签完成" : "SideKite Lite 续签失败"
+        content.title = success ? "SignKit 全部续签完成" : "SignKit 续签失败"
         content.body = statusText
         content.sound = nil
         content.interruptionLevel = .active

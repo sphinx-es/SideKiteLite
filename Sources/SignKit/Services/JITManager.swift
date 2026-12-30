@@ -92,15 +92,15 @@ final class JITManager: ObservableObject {
             DispatchQueue.global(qos: .userInitiated).async {
                 var errPtr: UnsafeMutablePointer<CChar>?
                 let outPtr = pairingPath.withCString { pairC in
-                    sidekite_list_jit_capable_apps(pairC, &errPtr)
+                    signkit_list_jit_capable_apps(pairC, &errPtr)
                 }
                 if let outPtr {
                     let json = String(cString: outPtr)
-                    sidekite_free_cstr(outPtr)
+                    signkit_free_cstr(outPtr)
                     continuation.resume(returning: (json, nil))
                 } else {
                     let err = errPtr.map { String(cString: $0) } ?? "获取支持 JIT 应用列表失败"
-                    if let errPtr { sidekite_free_cstr(errPtr) }
+                    if let errPtr { signkit_free_cstr(errPtr) }
                     continuation.resume(returning: (nil, err))
                 }
             }
@@ -139,10 +139,10 @@ final class JITManager: ObservableObject {
             DispatchQueue.global(qos: .userInitiated).async {
                 var errPtr: UnsafeMutablePointer<CChar>?
                 let mounted = pairingPath.withCString { pairC in
-                    sidekite_check_ddi_mounted(pairC, &errPtr)
+                    signkit_check_ddi_mounted(pairC, &errPtr)
                 }
                 let errStr = errPtr.map { String(cString: $0) }
-                if let errPtr { sidekite_free_cstr(errPtr) }
+                if let errPtr { signkit_free_cstr(errPtr) }
                 continuation.resume(returning: (mounted, errStr))
             }
         }
@@ -220,7 +220,7 @@ final class JITManager: ObservableObject {
             UIApplication.shared.endBackgroundTask(bgTaskID)
             bgTaskID = .invalid
         }
-        bgTaskID = UIApplication.shared.beginBackgroundTask(withName: "SideKiteJITDebugLoop") { [weak self] in
+        bgTaskID = UIApplication.shared.beginBackgroundTask(withName: "SignKitJITDebugLoop") { [weak self] in
             Task { @MainActor in
                 if let id = self?.bgTaskID, id != .invalid {
                     UIApplication.shared.endBackgroundTask(id)
@@ -253,17 +253,17 @@ final class JITManager: ObservableObject {
                 let outPtr = pairingPath.withCString { pairC in
                     trimmed.withCString { bidC in
                         ddiPath.withCString { ddiC in
-                            sidekite_enable_jit(pairC, bidC, targetPID, ddiC, &errPtr)
+                            signkit_enable_jit(pairC, bidC, targetPID, ddiC, &errPtr)
                         }
                     }
                 }
                 if let outPtr {
                     let msg = String(cString: outPtr)
-                    sidekite_free_cstr(outPtr)
+                    signkit_free_cstr(outPtr)
                     continuation.resume(returning: (msg, nil))
                 } else {
                     let err = errPtr.map { String(cString: $0) } ?? "开启 JIT 失败"
-                    if let errPtr { sidekite_free_cstr(errPtr) }
+                    if let errPtr { signkit_free_cstr(errPtr) }
                     continuation.resume(returning: (nil, err))
                 }
             }

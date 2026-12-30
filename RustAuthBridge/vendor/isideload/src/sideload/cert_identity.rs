@@ -45,7 +45,7 @@ impl CertificateIdentity {
             .map_err(|e| report!("Failed to parse PKCS8 RSA private key DER: {:?}", e))?;
         Ok(Self {
             machine_id: String::new(),
-            machine_name: "SideKiteLite".to_string(),
+            machine_name: "SignKit".to_string(),
             private_key,
             certificate,
         })

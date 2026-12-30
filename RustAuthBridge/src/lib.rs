@@ -321,7 +321,7 @@ fn to_cstring_ptr(s: &str) -> *mut c_char {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sidekite_free_cstr(ptr: *mut c_char) {
+pub extern "C" fn signkit_free_cstr(ptr: *mut c_char) {
     if !ptr.is_null() {
         unsafe {
             let _ = CString::from_raw(ptr);
@@ -330,7 +330,7 @@ pub extern "C" fn sidekite_free_cstr(ptr: *mut c_char) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sidekite_iloader_login(
+pub extern "C" fn signkit_iloader_login(
     email: *const c_char,
     password: *const c_char,
     anisette_url: *const c_char,
@@ -428,7 +428,7 @@ pub extern "C" fn sidekite_iloader_login(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sidekite_iloader_install_ipa(
+pub extern "C" fn signkit_iloader_install_ipa(
     email: *const c_char,
     password: *const c_char,
     anisette_url: *const c_char,
@@ -525,7 +525,7 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                 account.email.clone(),
                 TeamSelection::First,
                 MaxCertsBehavior::<fn(_) -> std::future::Ready<_>>::Revoke,
-                "SideKiteLite".to_string(),
+                "SignKit".to_string(),
                 storage_side,
                 ExtensionsBehaviorSelection::<fn(&[_]) -> std::future::Ready<_>>::Fixed(ExtensionsBehavior::ReuseMain),
                 true,
@@ -586,7 +586,7 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                         .map_err(|e| format!("连接 RemotePairing ({addr}) 失败: {e}（{}）", rp_errs.join("; ")))?,
                 };
                 let conn = RpPairingSocket::new(stream);
-                let mut rpc = RemotePairingClient::new(conn, "SideKiteLite");
+                let mut rpc = RemotePairingClient::new(conn, "SignKit");
                 rpc.connect(&mut rpf, async || "000000".to_string())
                     .await
                     .map_err(|e| format!("RemotePairing 验证失败 ({addr}): {e:?}"))?;
@@ -664,7 +664,7 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                 let ldprobe_provider = LdprobeProvider {
                     local_ip: ip,
                     pairing_file,
-                    label: "SideKiteLite".to_string(),
+                    label: "SignKit".to_string(),
                 };
 
                 let initial_hb = HeartbeatClient::connect(&ldprobe_provider).await.ok();
@@ -675,7 +675,7 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                         let hb_provider = LdprobeProvider {
                             local_ip: hb_ip,
                             pairing_file: hb_pf,
-                            label: "SideKiteLite-HB".to_string(),
+                            label: "SignKit-HB".to_string(),
                         };
                         let mut current_hb = initial_hb;
                         loop {
@@ -761,7 +761,7 @@ pub extern "C" fn sidekite_iloader_install_ipa(
                 addr: chosen_ip,
                 scope_id: None,
                 pairing_file,
-                label: "SideKiteLite".to_string(),
+                label: "SignKit".to_string(),
             };
 
             sideloader
@@ -796,7 +796,7 @@ pub extern "C" fn sidekite_iloader_install_ipa(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sidekite_iloader_export_cert_and_profile(
+pub extern "C" fn signkit_iloader_export_cert_and_profile(
     email: *const c_char,
     password: *const c_char,
     anisette_url: *const c_char,
@@ -884,7 +884,7 @@ pub extern "C" fn sidekite_iloader_export_cert_and_profile(
             let storage_side = IosFileStorage::new(PathBuf::from(&dir_str));
             let max_certs = MaxCertsBehavior::<fn(_) -> std::future::Ready<_>>::Revoke;
             let cert_identity = CertificateIdentity::retrieve(
-                "SideKiteLite",
+                "SignKit",
                 &account.email,
                 &mut dev_session,
                 &team,
@@ -920,16 +920,16 @@ pub extern "C" fn sidekite_iloader_export_cert_and_profile(
                         format!("{wanted}.{}", team.team_id)
                     };
                     dev_session
-                        .add_app_id(&team, "SideKiteLite", &full_id, None)
+                        .add_app_id(&team, "SignKit", &full_id, None)
                         .await
                         .map_err(|e| format!("注册 App ID ({full_id}) 失败: {e}"))?
                 }
             } else if let Some(first) = app_ids_resp.app_ids.into_iter().next() {
                 first
             } else {
-                let default_id = format!("com.zhosix.sidekitelite.{}", team.team_id);
+                let default_id = format!("com.zhosix.signkit.{}", team.team_id);
                 dev_session
-                    .add_app_id(&team, "SideKiteLite", &default_id, None)
+                    .add_app_id(&team, "SignKit", &default_id, None)
                     .await
                     .map_err(|e| format!("创建默认 App ID 失败: {e}"))?
             };
@@ -964,7 +964,7 @@ pub extern "C" fn sidekite_iloader_export_cert_and_profile(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sidekite_p12_sign_and_install_ipa(
+pub extern "C" fn signkit_p12_sign_and_install_ipa(
     ipa_path: *const c_char,
     p12_path: *const c_char,
     p12_password: *const c_char,
@@ -1061,7 +1061,7 @@ pub extern "C" fn sidekite_p12_sign_and_install_ipa(
             let ldprobe_provider = LdprobeProvider {
                 local_ip: ip,
                 pairing_file,
-                label: "SideKiteLite".to_string(),
+                label: "SignKit".to_string(),
             };
 
             use idevice::heartbeat::HeartbeatClient;
@@ -1073,7 +1073,7 @@ pub extern "C" fn sidekite_p12_sign_and_install_ipa(
                     let hb_provider = LdprobeProvider {
                         local_ip: hb_ip,
                         pairing_file: hb_pf,
-                        label: "SideKiteLite-HB".to_string(),
+                        label: "SignKit-HB".to_string(),
                     };
                     let mut current_hb = initial_hb;
                     loop {
@@ -1127,7 +1127,7 @@ pub extern "C" fn sidekite_p12_sign_and_install_ipa(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sidekite_batch_renew_profiles(
+pub extern "C" fn signkit_batch_renew_profiles(
     email: *const c_char,
     password: *const c_char,
     anisette_url: *const c_char,
@@ -1233,7 +1233,7 @@ pub extern "C" fn sidekite_batch_renew_profiles(
                     found.clone()
                 } else {
                     dev_session
-                        .add_app_id(&team, "SideKiteLite", &target_id_str, None)
+                        .add_app_id(&team, "SignKit", &target_id_str, None)
                         .await
                         .map_err(|e| format!("注册 App ID ({target_id_str}) 失败: {e}"))?
                 };
@@ -1268,7 +1268,7 @@ pub extern "C" fn sidekite_batch_renew_profiles(
             let ldprobe_provider = LdprobeProvider {
                 local_ip: ip,
                 pairing_file,
-                label: "SideKiteLite".to_string(),
+                label: "SignKit".to_string(),
             };
 
             let initial_hb = HeartbeatClient::connect(&ldprobe_provider).await.ok();
@@ -1279,7 +1279,7 @@ pub extern "C" fn sidekite_batch_renew_profiles(
                     let hb_provider = LdprobeProvider {
                         local_ip: hb_ip,
                         pairing_file: hb_pf,
-                        label: "SideKiteLite-HB".to_string(),
+                        label: "SignKit-HB".to_string(),
                     };
                     let mut current_hb = initial_hb;
                     loop {
@@ -1350,7 +1350,7 @@ pub extern "C" fn sidekite_batch_renew_profiles(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sidekite_renew_self_profile(
+pub extern "C" fn signkit_renew_self_profile(
     email: *const c_char,
     password: *const c_char,
     anisette_url: *const c_char,
@@ -1437,7 +1437,7 @@ pub extern "C" fn sidekite_renew_self_profile(
                 found
             } else {
                 dev_session
-                    .add_app_id(&team, "SideKiteLite", &target_id_str, None)
+                    .add_app_id(&team, "SignKit", &target_id_str, None)
                     .await
                     .map_err(|e| format!("注册自身 App ID ({target_id_str}) 失败: {e}"))?
             };
@@ -1470,7 +1470,7 @@ pub extern "C" fn sidekite_renew_self_profile(
             let ldprobe_provider = LdprobeProvider {
                 local_ip: ip,
                 pairing_file,
-                label: "SideKiteLite".to_string(),
+                label: "SignKit".to_string(),
             };
 
             let initial_hb = HeartbeatClient::connect(&ldprobe_provider).await.ok();
@@ -1481,7 +1481,7 @@ pub extern "C" fn sidekite_renew_self_profile(
                     let hb_provider = LdprobeProvider {
                         local_ip: hb_ip,
                         pairing_file: hb_pf,
-                        label: "SideKiteLite-HB".to_string(),
+                        label: "SignKit-HB".to_string(),
                     };
                     let mut current_hb = initial_hb;
                     loop {
@@ -1542,7 +1542,7 @@ pub extern "C" fn sidekite_renew_self_profile(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sidekite_start_self_pairing(
+pub extern "C" fn signkit_start_self_pairing(
     host_name: *const c_char,
     out_pairing_path: *const c_char,
     on_ready_cb: PairingReadyFn,
@@ -1551,7 +1551,7 @@ pub extern "C" fn sidekite_start_self_pairing(
     out_error: *mut *mut c_char,
 ) -> bool {
     let name_str = if host_name.is_null() {
-        "SideKiteLite".to_string()
+        "SignKit".to_string()
     } else {
         unsafe { CStr::from_ptr(host_name) }.to_string_lossy().into_owned()
     };
@@ -1632,7 +1632,7 @@ pub extern "C" fn sidekite_start_self_pairing(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sidekite_check_ddi_mounted(
+pub extern "C" fn signkit_check_ddi_mounted(
     pairing_path: *const c_char,
     out_error: *mut *mut c_char,
 ) -> bool {
@@ -1672,7 +1672,7 @@ pub extern "C" fn sidekite_check_ddi_mounted(
             let provider = LdprobeProvider {
                 local_ip: ip,
                 pairing_file: pairing_file.clone(),
-                label: "SideKiteLite-DDI".to_string(),
+                label: "SignKit-DDI".to_string(),
             };
 
             let initial_hb = HeartbeatClient::connect(&provider).await.ok();
@@ -1683,7 +1683,7 @@ pub extern "C" fn sidekite_check_ddi_mounted(
                     let hb_provider = LdprobeProvider {
                         local_ip: hb_ip,
                         pairing_file: hb_pf,
-                        label: "SideKiteLite-DDI-HB".to_string(),
+                        label: "SignKit-DDI-HB".to_string(),
                     };
                     let mut current_hb = initial_hb;
                     loop {
@@ -1788,7 +1788,7 @@ fn u64_to_le_hex(mut val: u64) -> String {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sidekite_enable_jit(
+pub extern "C" fn signkit_enable_jit(
     pairing_path: *const c_char,
     bundle_id: *const c_char,
     target_pid: u64,
@@ -1863,7 +1863,7 @@ pub extern "C" fn sidekite_enable_jit(
                 let provider = LdprobeProvider {
                     local_ip: ip,
                     pairing_file: pairing_file.clone(),
-                    label: "SideKiteLite-JIT".to_string(),
+                    label: "SignKit-JIT".to_string(),
                 };
 
                 let initial_hb = HeartbeatClient::connect(&provider).await.ok();
@@ -1874,7 +1874,7 @@ pub extern "C" fn sidekite_enable_jit(
                         let hb_provider = LdprobeProvider {
                             local_ip: hb_ip,
                             pairing_file: hb_pf,
-                            label: "SideKiteLite-JIT-HB".to_string(),
+                            label: "SignKit-JIT-HB".to_string(),
                         };
                         let mut current_hb = initial_hb;
                         loop {
@@ -2120,7 +2120,7 @@ struct JitAppEntry {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sidekite_list_jit_capable_apps(
+pub extern "C" fn signkit_list_jit_capable_apps(
     pairing_path: *const c_char,
     out_error: *mut *mut c_char,
 ) -> *mut c_char {
@@ -2160,7 +2160,7 @@ pub extern "C" fn sidekite_list_jit_capable_apps(
             let provider = LdprobeProvider {
                 local_ip: ip,
                 pairing_file: pairing_file.clone(),
-                label: "SideKiteLite-InstProxy".to_string(),
+                label: "SignKit-InstProxy".to_string(),
             };
 
             let initial_hb = HeartbeatClient::connect(&provider).await.ok();
@@ -2171,7 +2171,7 @@ pub extern "C" fn sidekite_list_jit_capable_apps(
                     let hb_provider = LdprobeProvider {
                         local_ip: hb_ip,
                         pairing_file: hb_pf,
-                        label: "SideKiteLite-InstProxy-HB".to_string(),
+                        label: "SignKit-InstProxy-HB".to_string(),
                     };
                     let mut current_hb = initial_hb;
                     loop {

@@ -110,7 +110,7 @@ final class AppleIDAuthService {
                     password.withCString { passC in
                         anisetteServerURL.withCString { aniC in
                             storageDir.withCString { dirC in
-                                sidekite_iloader_login(
+                                signkit_iloader_login(
                                     emailC,
                                     passC,
                                     aniC,
@@ -126,11 +126,11 @@ final class AppleIDAuthService {
 
                 if let outPtr {
                     let str = String(cString: outPtr)
-                    sidekite_free_cstr(outPtr)
+                    signkit_free_cstr(outPtr)
                     continuation.resume(returning: str)
                 } else {
                     let errStr = errPtr.map { String(cString: $0) } ?? "未知登录错误"
-                    if let errPtr { sidekite_free_cstr(errPtr) }
+                    if let errPtr { signkit_free_cstr(errPtr) }
                     continuation.resume(throwing: AppleAuthError.rustLoginFailed(errStr))
                 }
             }
@@ -247,7 +247,7 @@ final class AppleIDAuthService {
                                         rpHost.withCString { rpHostC in
                                             customBundleID.withCString { bidC in
                                                 customDisplayName.withCString { nameC in
-                                                    sidekite_iloader_install_ipa(
+                                                    signkit_iloader_install_ipa(
                                                         emailC,
                                                         passC,
                                                         aniC,
@@ -276,7 +276,7 @@ final class AppleIDAuthService {
                     continuation.resume()
                 } else {
                     let errStr = errPtr.map { String(cString: $0) } ?? "安装失败"
-                    if let errPtr { sidekite_free_cstr(errPtr) }
+                    if let errPtr { signkit_free_cstr(errPtr) }
                     continuation.resume(throwing: AppleAuthError.rustLoginFailed(errStr))
                 }
             }
@@ -315,7 +315,7 @@ final class AppleIDAuthService {
                                     p12Password.withCString { p12PassC in
                                         profilePath.withCString { profC in
                                             bundleID.withCString { bidC in
-                                                sidekite_iloader_export_cert_and_profile(
+                                                signkit_iloader_export_cert_and_profile(
                                                     emailC,
                                                     passC,
                                                     aniC,
@@ -341,7 +341,7 @@ final class AppleIDAuthService {
                     continuation.resume()
                 } else {
                     let errStr = errPtr.map { String(cString: $0) } ?? "拉取证书与描述文件失败"
-                    if let errPtr { sidekite_free_cstr(errPtr) }
+                    if let errPtr { signkit_free_cstr(errPtr) }
                     continuation.resume(throwing: AppleAuthError.rustLoginFailed(errStr))
                 }
             }
@@ -368,7 +368,7 @@ final class AppleIDAuthService {
                                 pairingPath.withCString { pairC in
                                     customBundleID.withCString { bidC in
                                         customDisplayName.withCString { nameC in
-                                            sidekite_p12_sign_and_install_ipa(
+                                            signkit_p12_sign_and_install_ipa(
                                                 ipaC,
                                                 p12C,
                                                 passC,
@@ -389,7 +389,7 @@ final class AppleIDAuthService {
                     continuation.resume()
                 } else {
                     let errStr = errPtr.map { String(cString: $0) } ?? "P12 签名安装失败"
-                    if let errPtr { sidekite_free_cstr(errPtr) }
+                    if let errPtr { signkit_free_cstr(errPtr) }
                     continuation.resume(throwing: AppleAuthError.rustLoginFailed(errStr))
                 }
             }
@@ -431,7 +431,7 @@ final class AppleIDAuthService {
                                 storageDir.withCString { dirC in
                                     pairingPath.withCString { pairC in
                                         jsonString.withCString { jsonC in
-                                            sidekite_batch_renew_profiles(
+                                            signkit_batch_renew_profiles(
                                                 emailC,
                                                 passC,
                                                 aniC,
@@ -454,11 +454,11 @@ final class AppleIDAuthService {
 
                 if let outPtr {
                     let str = String(cString: outPtr)
-                    sidekite_free_cstr(outPtr)
+                    signkit_free_cstr(outPtr)
                     continuation.resume(returning: Int(str) ?? bundleIDs.count)
                 } else {
                     let errStr = errPtr.map { String(cString: $0) } ?? "批量续签失败"
-                    if let errPtr { sidekite_free_cstr(errPtr) }
+                    if let errPtr { signkit_free_cstr(errPtr) }
                     continuation.resume(throwing: AppleAuthError.rustLoginFailed(errStr))
                 }
             }
@@ -493,7 +493,7 @@ final class AppleIDAuthService {
                             storageDir.withCString { dirC in
                                 pairingPath.withCString { pairC in
                                     bundleID.withCString { bidC in
-                                        sidekite_renew_self_profile(
+                                        signkit_renew_self_profile(
                                             emailC,
                                             passC,
                                             aniC,
@@ -515,7 +515,7 @@ final class AppleIDAuthService {
                     continuation.resume()
                 } else {
                     let errStr = errPtr.map { String(cString: $0) } ?? "自身描述文件续签失败"
-                    if let errPtr { sidekite_free_cstr(errPtr) }
+                    if let errPtr { signkit_free_cstr(errPtr) }
                     continuation.resume(throwing: AppleAuthError.rustLoginFailed(errStr))
                 }
             }
@@ -523,7 +523,7 @@ final class AppleIDAuthService {
     }
 
     func savePasswordToKeychain(account: String, password: String) {
-        let service = "com.zhosix.sidekite.lite.appleid"
+        let service = "com.zhosix.signkit.appleid"
         let passwordData = Data(password.utf8)
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -538,7 +538,7 @@ final class AppleIDAuthService {
     }
 
     func loadPasswordFromKeychain(account: String) -> String? {
-        let service = "com.zhosix.sidekite.lite.appleid"
+        let service = "com.zhosix.signkit.appleid"
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -553,7 +553,7 @@ final class AppleIDAuthService {
     }
 
     func deletePasswordFromKeychain(account: String) {
-        let service = "com.zhosix.sidekite.lite.appleid"
+        let service = "com.zhosix.signkit.appleid"
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,

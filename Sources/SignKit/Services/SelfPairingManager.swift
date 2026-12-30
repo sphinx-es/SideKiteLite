@@ -7,7 +7,7 @@ import UserNotifications
 private final class PairingRelayPipe {
     private let inbound: NWConnection
     private let outbound: NWConnection
-    private let queue = DispatchQueue(label: "com.zhosix.sidekite.lite.pairing.relay")
+    private let queue = DispatchQueue(label: "com.zhosix.signkit.pairing.relay")
 
     init(inbound: NWConnection, outbound: NWConnection) {
         self.inbound = inbound
@@ -121,9 +121,9 @@ final class SelfPairingManager: ObservableObject {
 
         DispatchQueue.global(qos: .userInitiated).async {
             var errPtr: UnsafeMutablePointer<CChar>?
-            let ok = "SideKiteLite".withCString { nameC in
+            let ok = "SignKit".withCString { nameC in
                 outPath.withCString { outC in
-                    sidekite_start_self_pairing(
+                    signkit_start_self_pairing(
                         nameC,
                         outC,
                         rustPairingReadyCallback,
@@ -135,7 +135,7 @@ final class SelfPairingManager: ObservableObject {
             }
 
             let errMsg = errPtr.map { String(cString: $0) }
-            if let errPtr { sidekite_free_cstr(errPtr) }
+            if let errPtr { signkit_free_cstr(errPtr) }
 
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -294,7 +294,7 @@ final class SelfPairingManager: ObservableObject {
             content.interruptionLevel = .timeSensitive
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 0.2, repeats: false)
             let req = UNNotificationRequest(
-                identifier: "sidekite-pairing-code",
+                identifier: "signkit-pairing-code",
                 content: content,
                 trigger: trigger
             )

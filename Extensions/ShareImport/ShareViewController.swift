@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 /// 分享面板导入扩展：接收外部传入的 .ipa / .p12 / .mobileprovision 并通过 App Group 传递给主程序
 final class ShareViewController: UIViewController {
-    private let appGroupID = "group.com.zhosix.sidekite.lite"
+    private let appGroupID = "group.com.zhosix.signkit"
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
@@ -41,7 +41,7 @@ final class ShareViewController: UIViewController {
                 try? FileManager.default.copyItem(at: url, to: dest)
 
                 let encoded = url.lastPathComponent.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? url.lastPathComponent
-                if let appURL = URL(string: "sidekitelite://import?file=\(encoded)") {
+                if let appURL = URL(string: "signkit://import?file=\(encoded)") {
                     DispatchQueue.main.async {
                         self.extensionContext?.open(appURL, completionHandler: nil)
                     }
