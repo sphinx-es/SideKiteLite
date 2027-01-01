@@ -1,13 +1,26 @@
 import Foundation
 import SwiftUI
 
-/// 核心应用状态与签名流水线协调器（已彻底剥离软件源、越狱源、App Store、TestFlight 与小莺助手）
+struct IPADownloadItem: Identifiable {
+    let id: UUID
+    let sourceURL: URL
+    var displayName: String
+    var progress: Double = 0
+    var downloadedBytes: Int64 = 0
+    var totalBytes: Int64 = 0
+    var statusText: String = "正在连接服务器..."
+    var isDownloading: Bool = true
+    var errorMessage: String? = nil
+}
+
+/// 核心应用状态与签名流水线协调器
 @MainActor
 final class AppStoreState: ObservableObject {
     static let shared = AppStoreState()
 
     @Published var selectedTab: MainTab = .apps
     @Published var apps: [ManagedApp] = []
+    @Published var activeDownloads: [IPADownloadItem] = []
     @Published var certificates: [SigningCertificate] = []
     @Published var profiles: [ProvisioningProfile] = []
     @Published var accounts: [AppleSigningAccount] = []
@@ -29,6 +42,9 @@ final class AppStoreState: ObservableObject {
     let jitManager = JITManager()
 
     private let fileManager = FileManager.default
+    private var downloadDelegates: [UUID: IPADownloadSessionDelegate] = [:]
+    private var downloadSessions: [UUID: URLSession] = [:]
+    private var downloadTasks: [UUID: URLSessionDownloadTask] = [:]
 
     var documentsDir: URL {
         if let groupURL = fileManager.containerURL(forSecurityApplicationGroupIdentifier: AppConstants.appGroupID) {
@@ -642,5 +658,186 @@ final class AppStoreState: ObservableObject {
         accounts = decoded.accounts
         directPairingFileName = decoded.directPairingFileName
         pairingFileName = decoded.pairingFileName
+    }
+
+    // MARK: - URL 下载导入管理
+
+    func startIPADownload(from url: URL) {
+        let rawName = url.lastPathComponent.removingPercentEncoding ?? url.lastPathComponent
+        let cleaned = rawName
+            .replacingOccurrences(of: ".ipa", with: "", options: .caseInsensitive)
+            .replacingOccurrences(of: ".tipa", with: "", options: .caseInsensitive)
+        let displayName = cleaned.isEmpty ? "正在下载应用" : cleaned
+
+        let item = IPADownloadItem(id: UUID(), sourceURL: url, displayName: displayName)
+        activeDownloads.insert(item, at: 0)
+        beginDownloadTask(for: item.id, url: url)
+    }
+
+    func retryIPADownload(id: UUID) {
+        guard let idx = activeDownloads.firstIndex(where: { $0.id == id }) else { return }
+        let url = activeDownloads[idx].sourceURL
+        activeDownloads[idx].isDownloading = true
+        activeDownloads[idx].progress = 0
+        activeDownloads[idx].downloadedBytes = 0
+        activeDownloads[idx].totalBytes = 0
+        activeDownloads[idx].statusText = "正在重新连接..."
+        activeDownloads[idx].errorMessage = nil
+        beginDownloadTask(for: id, url: url)
+    }
+
+    func cancelIPADownload(id: UUID) {
+        downloadTasks[id]?.cancel()
+        downloadTasks.removeValue(forKey: id)
+        downloadSessions[id]?.invalidateAndCancel()
+        downloadSessions.removeValue(forKey: id)
+        downloadDelegates.removeValue(forKey: id)
+        activeDownloads.removeAll { $0.id == id }
+    }
+
+    private func beginDownloadTask(for id: UUID, url: URL) {
+        downloadTasks[id]?.cancel()
+        downloadSessions[id]?.invalidateAndCancel()
+
+        let delegate = IPADownloadSessionDelegate(
+            onProgress: { [weak self] written, expected in
+                Task { @MainActor in
+                    guard let self, let idx = self.activeDownloads.firstIndex(where: { $0.id == id }) else { return }
+                    self.activeDownloads[idx].downloadedBytes = written
+                    self.activeDownloads[idx].totalBytes = expected
+                    let writtenStr = ByteCountFormatter.string(fromByteCount: written, countStyle: .file)
+                    if expected > 0 {
+                        let p = Double(written) / Double(expected)
+                        self.activeDownloads[idx].progress = p
+                        let expectedStr = ByteCountFormatter.string(fromByteCount: expected, countStyle: .file)
+                        self.activeDownloads[idx].statusText = "正在下载 \(Int(p * 100))%（\(writtenStr) / \(expectedStr)）"
+                    } else {
+                        self.activeDownloads[idx].statusText = "正在下载（已接收 \(writtenStr)）"
+                    }
+                }
+            },
+            onFinished: { [weak self] tempFileURL, suggestedDisplayName in
+                Task { @MainActor in
+                    defer { try? FileManager.default.removeItem(at: tempFileURL) }
+                    guard let self else { return }
+                    self.cleanupDownloadSession(for: id)
+                    if let idx = self.activeDownloads.firstIndex(where: { $0.id == id }) {
+                        if let name = suggestedDisplayName, !name.isEmpty {
+                            self.activeDownloads[idx].displayName = name
+                        }
+                        self.activeDownloads[idx].progress = 1.0
+                        self.activeDownloads[idx].statusText = "正在解析并导入..."
+                    }
+                    do {
+                        try self.importIPA(from: tempFileURL)
+                        self.activeDownloads.removeAll { $0.id == id }
+                    } catch {
+                        if let idx = self.activeDownloads.firstIndex(where: { $0.id == id }) {
+                            self.activeDownloads[idx].isDownloading = false
+                            self.activeDownloads[idx].errorMessage = "导入失败：\(error.localizedDescription)"
+                        }
+                    }
+                }
+            },
+            onFailed: { [weak self] errMsg in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.cleanupDownloadSession(for: id)
+                    if let idx = self.activeDownloads.firstIndex(where: { $0.id == id }) {
+                        self.activeDownloads[idx].isDownloading = false
+                        self.activeDownloads[idx].errorMessage = errMsg
+                    }
+                }
+            }
+        )
+
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 600
+        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        var request = URLRequest(url: url)
+        request.setValue("SignKit/1.0", forHTTPHeaderField: "User-Agent")
+        let task = session.downloadTask(with: request)
+
+        downloadDelegates[id] = delegate
+        downloadSessions[id] = session
+        downloadTasks[id] = task
+        task.resume()
+    }
+
+    private func cleanupDownloadSession(for id: UUID) {
+        downloadTasks.removeValue(forKey: id)
+        downloadSessions[id]?.finishTasksAndInvalidate()
+        downloadSessions.removeValue(forKey: id)
+        downloadDelegates.removeValue(forKey: id)
+    }
+}
+
+private final class IPADownloadSessionDelegate: NSObject, URLSessionDownloadDelegate {
+    let onProgress: (Int64, Int64) -> Void
+    let onFinished: (URL, String?) -> Void
+    let onFailed: (String) -> Void
+
+    init(
+        onProgress: @escaping (Int64, Int64) -> Void,
+        onFinished: @escaping (URL, String?) -> Void,
+        onFailed: @escaping (String) -> Void
+    ) {
+        self.onProgress = onProgress
+        self.onFinished = onFinished
+        self.onFailed = onFailed
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        onProgress(totalBytesWritten, totalBytesExpectedToWrite)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didFinishDownloadingTo location: URL
+    ) {
+        if let http = downloadTask.response as? HTTPURLResponse,
+           !(200...299).contains(http.statusCode) {
+            onFailed("下载失败：服务器返回 HTTP \(http.statusCode)")
+            return
+        }
+
+        let suggested = downloadTask.response?.suggestedFilename
+        let fallback = downloadTask.originalRequest?.url?.lastPathComponent
+        var fileName = (suggested?.isEmpty == false ? suggested : fallback) ?? "downloaded.ipa"
+        if !fileName.lowercased().hasSuffix(".ipa") && !fileName.lowercased().hasSuffix(".tipa") {
+            fileName += ".ipa"
+        }
+        let cleanedDisplay = fileName
+            .replacingOccurrences(of: ".ipa", with: "", options: .caseInsensitive)
+            .replacingOccurrences(of: ".tipa", with: "", options: .caseInsensitive)
+
+        let tempDest = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(UUID().uuidString.prefix(8))_\(fileName)")
+        do {
+            if FileManager.default.fileExists(atPath: tempDest.path) {
+                try FileManager.default.removeItem(at: tempDest)
+            }
+            try FileManager.default.moveItem(at: location, to: tempDest)
+            onFinished(tempDest, cleanedDisplay)
+        } catch {
+            onFailed("保存临时文件失败：\(error.localizedDescription)")
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let error else { return }
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
+            return
+        }
+        onFailed("下载失败：\(error.localizedDescription)")
     }
 }
