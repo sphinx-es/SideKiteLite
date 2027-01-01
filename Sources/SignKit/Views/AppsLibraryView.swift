@@ -5,6 +5,7 @@ struct AppsLibraryView: View {
     @EnvironmentObject var store: AppStoreState
 
     @State private var showImporter = false
+    @State private var showURLImporter = false
     @State private var errorMessage: String?
     @State private var selectedAppForSigning: ManagedApp?
     @State private var showRenew2FAAlert = false
@@ -48,8 +49,17 @@ struct AppsLibraryView: View {
                     .disabled(store.isBatchRenewing)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showImporter = true
+                    Menu {
+                        Button {
+                            showImporter = true
+                        } label: {
+                            Label("从本地文件导入", systemImage: "folder")
+                        }
+                        Button {
+                            showURLImporter = true
+                        } label: {
+                            Label("从 URL 链接下载导入", systemImage: "link.badge.plus")
+                        }
                     } label: {
                         Image(systemName: "plus")
                             .font(.system(size: 16, weight: .semibold))
@@ -67,6 +77,9 @@ struct AppsLibraryView: View {
                         errorMessage = error.localizedDescription
                     }
                 }
+            }
+            .sheet(isPresented: $showURLImporter) {
+                URLImportSheetView()
             }
             .sheet(item: $selectedAppForSigning) { app in
                 SignSheetView(app: app)
@@ -421,6 +434,251 @@ private struct SignSheetView: View {
                 }
             } message: {
                 Text("请输入受信任设备上收到的 6 位验证码以继续签名")
+            }
+        }
+    }
+}
+
+@MainActor
+private final class IPADownloader: NSObject, ObservableObject, URLSessionDownloadDelegate {
+    @Published var isDownloading = false
+    @Published var progress: Double = 0
+    @Published var downloadedBytes: Int64 = 0
+    @Published var totalBytes: Int64 = 0
+    @Published var statusText = ""
+    @Published var errorMessage: String?
+
+    private var session: URLSession?
+    private var downloadTask: URLSessionDownloadTask?
+    private var sourceURL: URL?
+    private var onDownloaded: ((URL) -> Void)?
+
+    func start(url: URL, onDownloaded: @escaping (URL) -> Void) {
+        cancel()
+        self.sourceURL = url
+        self.onDownloaded = onDownloaded
+        self.isDownloading = true
+        self.progress = 0
+        self.downloadedBytes = 0
+        self.totalBytes = 0
+        self.errorMessage = nil
+        self.statusText = "正在连接服务器..."
+
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 600
+        let urlSession = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+        self.session = urlSession
+
+        var request = URLRequest(url: url)
+        request.setValue("SignKit/1.0", forHTTPHeaderField: "User-Agent")
+        let task = urlSession.downloadTask(with: request)
+        self.downloadTask = task
+        task.resume()
+    }
+
+    func cancel() {
+        downloadTask?.cancel()
+        downloadTask = nil
+        session?.invalidateAndCancel()
+        session = nil
+        isDownloading = false
+    }
+
+    nonisolated func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        Task { @MainActor in
+            self.downloadedBytes = totalBytesWritten
+            self.totalBytes = totalBytesExpectedToWrite
+            if totalBytesExpectedToWrite > 0 {
+                self.progress = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
+                let percent = Int(self.progress * 100)
+                self.statusText = "正在下载 \(percent)%（\(self.formatSize(totalBytesWritten)) / \(self.formatSize(totalBytesExpectedToWrite))）"
+            } else {
+                self.statusText = "正在下载（已接收 \(self.formatSize(totalBytesWritten))）"
+            }
+        }
+    }
+
+    nonisolated func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didFinishDownloadingTo location: URL
+    ) {
+        if let http = downloadTask.response as? HTTPURLResponse,
+           !(200...299).contains(http.statusCode) {
+            Task { @MainActor in
+                self.isDownloading = false
+                self.errorMessage = "下载失败：服务器返回 HTTP \(http.statusCode)"
+            }
+            return
+        }
+
+        let suggested = downloadTask.response?.suggestedFilename
+        let fallback = downloadTask.originalRequest?.url?.lastPathComponent
+        var fileName = (suggested?.isEmpty == false ? suggested : fallback) ?? "downloaded.ipa"
+        if !fileName.lowercased().hasSuffix(".ipa") && !fileName.lowercased().hasSuffix(".tipa") {
+            fileName += ".ipa"
+        }
+
+        let tempDest = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(UUID().uuidString.prefix(8))_\(fileName)")
+        do {
+            if FileManager.default.fileExists(atPath: tempDest.path) {
+                try FileManager.default.removeItem(at: tempDest)
+            }
+            try FileManager.default.moveItem(at: location, to: tempDest)
+            Task { @MainActor in
+                self.progress = 1.0
+                self.statusText = "下载完成，正在解析并导入..."
+                self.isDownloading = false
+                self.onDownloaded?(tempDest)
+            }
+        } catch {
+            Task { @MainActor in
+                self.isDownloading = false
+                self.errorMessage = "保存临时文件失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let error else { return }
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
+            return
+        }
+        Task { @MainActor in
+            self.isDownloading = false
+            self.errorMessage = "下载失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func formatSize(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}
+
+private struct URLImportSheetView: View {
+    @EnvironmentObject var store: AppStoreState
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var downloader = IPADownloader()
+    @State private var urlText = ""
+
+    private var trimmedURL: URL? {
+        let raw = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty,
+              let url = URL(string: raw),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            return nil
+        }
+        return url
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack(spacing: 8) {
+                        TextField("https://example.com/app.ipa", text: $urlText)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .disabled(downloader.isDownloading)
+                        Button("粘贴") {
+                            if let paste = UIPasteboard.general.string {
+                                urlText = paste.trimmingCharacters(in: .whitespacesAndNewlines)
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(downloader.isDownloading)
+                    }
+                } header: {
+                    Text("IPA 下载链接")
+                } footer: {
+                    Text("输入直链下载地址（支持 .ipa / .tipa 以及 GitHub Releases 链接），下载完成后会自动导入「已导入应用」。")
+                }
+
+                if downloader.isDownloading || !downloader.statusText.isEmpty {
+                    Section("下载进度") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if downloader.totalBytes > 0 {
+                                ProgressView(value: downloader.progress)
+                            } else if downloader.isDownloading {
+                                ProgressView()
+                            }
+                            Text(downloader.statusText)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+
+                if let err = downloader.errorMessage {
+                    Section("错误") {
+                        Text(err)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+            .navigationTitle("从 URL 下载导入")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(downloader.isDownloading ? "取消下载" : "关闭") {
+                        downloader.cancel()
+                        dismiss()
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    guard let url = trimmedURL else {
+                        downloader.errorMessage = "请输入有效的 http:// 或 https:// 下载链接"
+                        return
+                    }
+                    downloader.start(url: url) { tempFileURL in
+                        defer { try? FileManager.default.removeItem(at: tempFileURL) }
+                        do {
+                            try store.importIPA(from: tempFileURL)
+                            dismiss()
+                        } catch {
+                            downloader.errorMessage = "导入失败（文件可能不是有效的 IPA）：\(error.localizedDescription)"
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        if downloader.isDownloading {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(.white)
+                            Text("正在下载...")
+                        } else {
+                            Text("开始下载并导入")
+                        }
+                    }
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.roundedRectangle(radius: 12))
+                .disabled(downloader.isDownloading || trimmedURL == nil)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.ultraThinMaterial)
+            }
+            .onDisappear {
+                downloader.cancel()
             }
         }
     }
