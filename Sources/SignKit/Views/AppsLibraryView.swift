@@ -1,4 +1,4 @@
-﻿import SwiftUI
+import SwiftUI
 import UniformTypeIdentifiers
 
 struct AppsLibraryView: View {
@@ -24,7 +24,7 @@ struct AppsLibraryView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle("搴旂敤")
+            .navigationTitle("应用")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -43,7 +43,7 @@ struct AppsLibraryView: View {
                             } else {
                                 Image(systemName: "arrow.clockwise")
                             }
-                            Text(store.isBatchRenewing ? "缁涓? : "鍏ㄩ儴缁")
+                            Text(store.isBatchRenewing ? "续签中" : "全部续签")
                         }
                         .font(.subheadline.weight(.medium))
                     }
@@ -54,7 +54,7 @@ struct AppsLibraryView: View {
                         Button {
                             showImporter = true
                         } label: {
-                            Label("浠庢湰鍦版枃浠跺鍏?, systemImage: "folder")
+                            Label("从本地文件导入", systemImage: "folder")
                         }
                         Button {
                             if let paste = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -67,7 +67,7 @@ struct AppsLibraryView: View {
                             }
                             showURLAlert = true
                         } label: {
-                            Label("浠?URL 閾炬帴涓嬭浇瀵煎叆", systemImage: "link.badge.plus")
+                            Label("从 URL 链接下载导入", systemImage: "link.badge.plus")
                         }
                     } label: {
                         Image(systemName: "plus")
@@ -87,47 +87,47 @@ struct AppsLibraryView: View {
                     }
                 }
             }
-            .alert("浠?URL 涓嬭浇瀵煎叆", isPresented: $showURLAlert) {
+            .alert("从 URL 下载导入", isPresented: $showURLAlert) {
                 TextField("https://example.com/app.ipa", text: $urlInputText)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                Button("鍙栨秷", role: .cancel) {}
-                Button("寮€濮嬩笅杞?) {
+                Button("取消", role: .cancel) {}
+                Button("开始下载") {
                     let raw = urlInputText.trimmingCharacters(in: .whitespacesAndNewlines)
                     if let url = URL(string: raw),
                        let scheme = url.scheme?.lowercased(),
                        (scheme == "http" || scheme == "https") {
                         store.startIPADownload(from: url)
                     } else {
-                        errorMessage = "璇疯緭鍏ユ湁鏁堢殑 http:// 鎴?https:// 涓嬭浇閾炬帴"
+                        errorMessage = "请输入有效的 http:// 或 https:// 下载链接"
                     }
                 }
             } message: {
-                Text("杈撳叆 IPA 鐩撮摼鍦板潃锛屼笅杞借繘搴﹀皢鐩存帴鏄剧ず鍦ㄥ簲鐢ㄥ垪琛ㄤ腑")
+                Text("输入 IPA 直链地址，下载进度将直接显示在应用列表中")
             }
             .sheet(item: $selectedAppForSigning) { app in
                 SignSheetView(app: app)
             }
-            .alert("鎻愮ず", isPresented: Binding(
+            .alert("提示", isPresented: Binding(
                 get: { errorMessage != nil },
                 set: { if !$0 { errorMessage = nil } }
             )) {
-                Button("纭畾", role: .cancel) {}
+                Button("确定", role: .cancel) {}
             } message: {
                 Text(errorMessage ?? "")
             }
-            .alert("杈撳叆 Apple ID 鍙岄噸璁よ瘉鐮?, isPresented: $showRenew2FAAlert) {
-                TextField("6 浣嶉獙璇佺爜", text: $renew2FACode)
+            .alert("输入 Apple ID 双重认证码", isPresented: $showRenew2FAAlert) {
+                TextField("6 位验证码", text: $renew2FACode)
                     .keyboardType(.numberPad)
-                Button("鍙栨秷", role: .cancel) {
+                Button("取消", role: .cancel) {
                     AppleIDAuthService.shared.cancelTwoFactor()
                 }
-                Button("鎻愪氦") {
+                Button("提交") {
                     AppleIDAuthService.shared.submitTwoFactorCode(renew2FACode)
                 }
             } message: {
-                Text("璇疯緭鍏ュ彈淇′换璁惧寮圭獥鏄剧ず鐨?6 浣嶉獙璇佺爜浠ョ户缁画绛?)
+                Text("请输入受信任设备弹窗显示的 6 位验证码以继续续签")
             }
         }
     }
@@ -135,11 +135,11 @@ struct AppsLibraryView: View {
     @ViewBuilder
     private var localAppsContent: some View {
         List {
-            Section("鏈簲鐢?) {
+            Section("本应用") {
                 HStack(alignment: .center, spacing: 12) {
                     SignKitIconBadge(systemName: "paperplane.fill", color: .blue)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("SignKit锛堣嚜韬級")
+                        Text("SignKit（自身）")
                             .font(.body.weight(.semibold))
                             .lineLimit(1)
                         Text(Bundle.main.bundleIdentifier ?? "com.signkit.app")
@@ -155,14 +155,14 @@ struct AppsLibraryView: View {
                                         .foregroundStyle(selfExpiresAt <= context.date ? .red : .green)
                                 }
                             } else {
-                                Text("鐐瑰嚮鍙充晶銆岀画绛俱€嶅埛鏂?7 澶╂湁鏁堟湡")
+                                Text("点击右侧「续签」刷新 7 天有效期")
                                     .font(.caption2)
                                     .foregroundStyle(.tertiary)
                                     .lineLimit(1)
                             }
                         }
                         if let err = store.selfRenewalError {
-                            Text("缁澶辫触锛歕(err)")
+                            Text("续签失败：\(err)")
                                 .font(.caption2)
                                 .foregroundStyle(.red)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -181,10 +181,10 @@ struct AppsLibraryView: View {
                             HStack(spacing: 4) {
                                 ProgressView()
                                     .controlSize(.small)
-                                Text("缁涓?)
+                                Text("续签中")
                             }
                         } else {
-                            Text("缁")
+                            Text("续签")
                         }
                     }
                     .buttonStyle(.borderedProminent)
@@ -204,10 +204,10 @@ struct AppsLibraryView: View {
                         Image(systemName: "square.stack.3d.up")
                             .font(.system(size: 36, weight: .light))
                             .foregroundStyle(.secondary)
-                        Text("鏆傛棤鍏朵粬搴旂敤")
+                        Text("暂无其他应用")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.secondary)
-                        Text("鐐瑰嚮鍙充笂瑙?+ 瀵煎叆 .ipa 杩涜鏈湴绛惧悕瀹夎")
+                        Text("点击右上角 + 导入 .ipa 进行本地签名安装")
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                     }
@@ -216,7 +216,7 @@ struct AppsLibraryView: View {
                 }
             } else {
                 if !installedApps.isEmpty {
-                    Section("宸插畨瑁呭簲鐢?) {
+                    Section("已安装应用") {
                         ForEach(installedApps) { app in
                             appRowView(app: app, isInstalled: true)
                         }
@@ -227,7 +227,7 @@ struct AppsLibraryView: View {
                 }
 
                 if !importedApps.isEmpty || !store.activeDownloads.isEmpty {
-                    Section("宸插鍏ュ簲鐢?) {
+                    Section("已导入应用") {
                         ForEach(store.activeDownloads) { item in
                             downloadingRowView(item: item)
                         }
@@ -292,9 +292,9 @@ struct AppsLibraryView: View {
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.capsule)
                 .controlSize(.small)
-                .accessibilityLabel("閲嶆柊涓嬭浇")
+                .accessibilityLabel("重新下载")
             } else {
-                Button("鍙栨秷") {
+                Button("取消") {
                     store.cancelIPADownload(id: item.id)
                 }
                 .buttonStyle(.bordered)
@@ -308,13 +308,13 @@ struct AppsLibraryView: View {
                 Button {
                     store.retryIPADownload(id: item.id)
                 } label: {
-                    Label("閲嶆柊涓嬭浇", systemImage: "arrow.clockwise")
+                    Label("重新下载", systemImage: "arrow.clockwise")
                 }
             }
             Button(role: .destructive) {
                 store.cancelIPADownload(id: item.id)
             } label: {
-                Label("绉婚櫎", systemImage: "trash")
+                Label("移除", systemImage: "trash")
             }
         }
     }
@@ -331,7 +331,7 @@ struct AppsLibraryView: View {
                 Text(app.displayName)
                     .font(.body.weight(.semibold))
                     .lineLimit(1)
-                Text("\(app.bundleID) 路 v\(app.version)")
+                Text("\(app.bundleID) · v\(app.version)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -345,14 +345,14 @@ struct AppsLibraryView: View {
                                 .foregroundStyle(expiresAt <= context.date ? .red : .green)
                         }
                     } else if !isInstalled {
-                        Text("宸插鍏?路 寰呯鍚嶅畨瑁?)
+                        Text("已导入 · 待签名安装")
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
                             .lineLimit(1)
                     }
                 }
                 if let err = store.appRenewalErrors[app.id] {
-                    Text("缁澶辫触锛歕(err)")
+                    Text("续签失败：\(err)")
                         .font(.caption2)
                         .foregroundStyle(.red)
                         .fixedSize(horizontal: false, vertical: true)
@@ -374,10 +374,10 @@ struct AppsLibraryView: View {
                         HStack(spacing: 4) {
                             ProgressView()
                                 .controlSize(.small)
-                            Text("缁涓?)
+                            Text("续签中")
                         }
                     } else {
-                        Text("缁")
+                        Text("续签")
                     }
                 }
                 .buttonStyle(.borderedProminent)
@@ -385,7 +385,7 @@ struct AppsLibraryView: View {
                 .controlSize(.small)
                 .disabled(store.isBatchRenewing)
             } else {
-                Button("绛惧悕") {
+                Button("签名") {
                     selectedAppForSigning = app
                 }
                 .buttonStyle(.borderedProminent)
@@ -398,12 +398,12 @@ struct AppsLibraryView: View {
             Button {
                 selectedAppForSigning = app
             } label: {
-                Label("閲嶆柊绛惧悕 / 淇敼閰嶇疆", systemImage: "signature")
+                Label("重新签名 / 修改配置", systemImage: "signature")
             }
             Button(role: .destructive) {
                 store.deleteApp(app)
             } label: {
-                Label("鍒犻櫎", systemImage: "trash")
+                Label("删除", systemImage: "trash")
             }
         }
     }
@@ -411,16 +411,16 @@ struct AppsLibraryView: View {
     private func formatRemainingTime(until expiresAt: Date, now: Date) -> String {
         let diff = Int(expiresAt.timeIntervalSince(now))
         if diff <= 0 {
-            return "宸茶繃鏈?
+            return "已过期"
         }
         let days = diff / 86400
         let hours = (diff % 86400) / 3600
         let minutes = (diff % 3600) / 60
         let seconds = diff % 60
         if days > 0 {
-            return String(format: "鍓╀綑 %d 澶?%02d:%02d:%02d", days, hours, minutes, seconds)
+            return String(format: "剩余 %d 天 %02d:%02d:%02d", days, hours, minutes, seconds)
         }
-        return String(format: "鍓╀綑 %02d:%02d:%02d", hours, minutes, seconds)
+        return String(format: "剩余 %02d:%02d:%02d", hours, minutes, seconds)
     }
 }
 
@@ -450,18 +450,18 @@ private struct SignSheetView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("鐩爣搴旂敤") {
-                    LabeledContent("鍚嶇О", value: app.displayName)
+                Section("目标应用") {
+                    LabeledContent("名称", value: app.displayName)
                     LabeledContent("Bundle ID", value: app.bundleID)
-                    LabeledContent("鐗堟湰", value: "\(app.version) (\(app.buildNumber))")
+                    LabeledContent("版本", value: "\(app.version) (\(app.buildNumber))")
                 }
 
-                Section("绛惧悕璐﹀彿") {
+                Section("签名账号") {
                     if store.accounts.isEmpty {
-                        Text("璇峰厛鍦ㄣ€岃处鍙枫€嶉〉鐧诲綍 Apple ID 璐﹀彿")
+                        Text("请先在「账号」页登录 Apple ID 账号")
                             .foregroundStyle(.red)
                     } else {
-                        Picker("Apple ID 璐﹀彿", selection: $selectedAccountID) {
+                        Picker("Apple ID 账号", selection: $selectedAccountID) {
                             ForEach(store.accounts) { acc in
                                 Text("\(acc.appleID) (\(acc.teamID))").tag(Optional(acc.id))
                             }
@@ -469,26 +469,26 @@ private struct SignSheetView: View {
                     }
                 }
 
-                Section("鑷畾涔夊弬鏁?) {
-                    TextField("淇敼鏄剧ず鍚嶇О锛堢暀绌轰繚鎸佸師鏍凤級", text: $options.customDisplayName)
-                    TextField("淇敼 Bundle ID锛堢暀绌轰繚鎸佸師鏍凤級", text: $options.customBundleID)
+                Section("自定义参数") {
+                    TextField("修改显示名称（留空保持原样）", text: $options.customDisplayName)
+                    TextField("修改 Bundle ID（留空保持原样）", text: $options.customBundleID)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    Toggle("鍚敤鏂囦欢鍏变韩", isOn: $options.enableFileSharing)
-                    Toggle("绛惧悕鍚庤嚜鍔ㄥ敜閱?OTA 瀹夎", isOn: $options.autoInstallAfterSign)
+                    Toggle("启用文件共享", isOn: $options.enableFileSharing)
+                    Toggle("签名后自动唤醒 OTA 安装", isOn: $options.autoInstallAfterSign)
                 }
 
-                Section("鐘舵€?) {
+                Section("状态") {
                     Text(store.signingState.descriptionText)
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle("閰嶇疆绛惧悕")
+            .navigationTitle("配置签名")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("鍏抽棴") { dismiss() }
+                    Button("关闭") { dismiss() }
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -507,9 +507,9 @@ private struct SignSheetView: View {
                             ProgressView()
                                 .controlSize(.small)
                                 .tint(.white)
-                            Text("姝ｅ湪绛惧悕瀹夎...")
+                            Text("正在签名安装...")
                         } else {
-                            Text("寮€濮嬬鍚嶅畨瑁?)
+                            Text("开始签名安装")
                         }
                     }
                     .font(.headline)
@@ -526,17 +526,17 @@ private struct SignSheetView: View {
             .onAppear {
                 selectedAccountID = store.accounts.first?.id
             }
-            .alert("杈撳叆 Apple ID 鍙岄噸璁よ瘉鐮?, isPresented: $show2FAAlert) {
-                TextField("6 浣嶉獙璇佺爜", text: $twoFactorCode)
+            .alert("输入 Apple ID 双重认证码", isPresented: $show2FAAlert) {
+                TextField("6 位验证码", text: $twoFactorCode)
                     .keyboardType(.numberPad)
-                Button("鍙栨秷", role: .cancel) {
+                Button("取消", role: .cancel) {
                     AppleIDAuthService.shared.cancelTwoFactor()
                 }
-                Button("鎻愪氦") {
+                Button("提交") {
                     AppleIDAuthService.shared.submitTwoFactorCode(twoFactorCode)
                 }
             } message: {
-                Text("璇疯緭鍏ュ彈淇′换璁惧涓婃敹鍒扮殑 6 浣嶉獙璇佺爜浠ョ户缁鍚?)
+                Text("请输入受信任设备上收到的 6 位验证码以继续签名")
             }
         }
     }
