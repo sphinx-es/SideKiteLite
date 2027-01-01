@@ -23,15 +23,6 @@ SignKit 是一款面向 iOS 设备（支持个人免费 Apple ID）的本地免 
 - **高版本 JIT 支持**：基于 `CoreDeviceProxy` + `ProcessControl` + `DebugProxy`（适配 iOS 26 / iOS 27 TXM 调试循环）实现一键开启 JIT。
 - **LiveContainer 联动**：注册 `stikjit://` 协议回调，在 LiveContainer 设置中将「JIT 启用工具」设为 `StikDebug`（勿同时安装原版 StikDebug），启动容器内需 JIT 的应用即可自动跳转 SignKit 激活并返回。
 
----
-
-## 附带工具
-
-### WinAppIdCheck（Windows 端 App ID 名额查询工具）
-位于 [WinAppIdCheck/](WinAppIdCheck/)，基于 `isideload` 的只读接口 `listAppIds`，用于在 Windows 电脑上直接查询免费 Apple ID 滚动 7 天内已占用的 10 个 App ID 列表及最早释放名额的精确倒计时。
-
----
-
 ## 工程结构
 
 ```text
@@ -41,13 +32,10 @@ SignKit 是一款面向 iOS 设备（支持个人免费 Apple ID）的本地免 
 ├── Extensions/                # ShareImport（分享导入）与 RenewalControl（快捷指令续签）扩展
 ├── Config/                    # Info.plist 与 Entitlements 配置
 ├── Resources/                 # 应用图标与内置通用 DDI 资源
-├── WinAppIdCheck/             # Windows 端 Apple ID 名额倒计时查询工具
 ├── project.yml                # XcodeGen 工程描述文件
-└── .github/workflows/         # GitHub Actions 云端自动构建配置（iOS IPA / Windows EXE）
+└── .github/workflows/         # GitHub Actions 云端自动构建配置
 ```
 
 ## 构建方式
 
-本项目通过 GitHub Actions 自动构建：
-- **iOS 未签名 IPA**：推送代码至 `main` 分支后，自动触发 `.github/workflows/build_ipa.yml` 编译 `libsignkit_auth_bridge.a` 并打包导出未签名 `SignKit.ipa`。
-- **Windows 名额查询工具**：修改 `WinAppIdCheck/` 或手动触发 `.github/workflows/build_win_appids.yml`，自动编译导出单文件 Windows 可执行程序。
+本项目通过 GitHub Actions 自动构建：推送代码至 `main` 分支后，自动触发 `.github/workflows/build_ipa.yml` 编译 `libsignkit_auth_bridge.a` 并打包导出未签名 `SignKit.ipa`。
