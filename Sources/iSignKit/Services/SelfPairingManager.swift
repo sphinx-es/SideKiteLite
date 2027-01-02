@@ -7,7 +7,7 @@ import UserNotifications
 private final class PairingRelayPipe {
     private let inbound: NWConnection
     private let outbound: NWConnection
-    private let queue = DispatchQueue(label: "com.signkit.app.pairing.relay")
+    private let queue = DispatchQueue(label: "com.isignkit.app.pairing.relay")
 
     init(inbound: NWConnection, outbound: NWConnection) {
         self.inbound = inbound
@@ -121,7 +121,7 @@ final class SelfPairingManager: ObservableObject {
 
         DispatchQueue.global(qos: .userInitiated).async {
             var errPtr: UnsafeMutablePointer<CChar>?
-            let ok = "SignKit".withCString { nameC in
+            let ok = "iSignKit".withCString { nameC in
                 outPath.withCString { outC in
                     signkit_start_self_pairing(
                         nameC,

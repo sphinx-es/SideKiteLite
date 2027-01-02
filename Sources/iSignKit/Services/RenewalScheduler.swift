@@ -46,7 +46,7 @@ final class RenewalScheduler {
 
         let content = UNMutableNotificationContent()
         content.title = "签名即将到期"
-        content.body = "\(app.displayName) 将在 24 小时内过期，请打开 SignKit 点击全部续签。"
+        content.body = "\(app.displayName) 将在 24 小时内过期，请打开 iSignKit 点击全部续签。"
         content.sound = .default
 
         let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: triggerDate)
@@ -63,7 +63,7 @@ final class RenewalScheduler {
         center.removeDeliveredNotifications(withIdentifiers: [batchResultNotificationID])
 
         let content = UNMutableNotificationContent()
-        content.title = success ? "SignKit 全部续签完成" : "SignKit 续签失败"
+        content.title = success ? "iSignKit 全部续签完成" : "iSignKit 续签失败"
         content.body = statusText
         content.sound = nil
         content.interruptionLevel = .active

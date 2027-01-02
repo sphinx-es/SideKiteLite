@@ -4,15 +4,15 @@ import Foundation
 /// 快捷指令扩展：支持通过 iOS 快捷指令自动化触发续期
 struct RenewAllAppsIntent: AppIntent {
     static var title: LocalizedStringResource = "续期全部本地应用"
-    static var description = IntentDescription("触发 SignKit 对所有已签名的本地应用执行续期检查。")
+    static var description = IntentDescription("触发 iSignKit 对所有已签名的本地应用执行续期检查。")
     static var openAppWhenRun: Bool = true
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        return .result(dialog: "已打开 SignKit 执行应用续期。")
+        return .result(dialog: "已打开 iSignKit 执行应用续期。")
     }
 }
 
-struct SignKitShortcuts: AppShortcutsProvider {
+struct iSignKitShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: RenewAllAppsIntent(),

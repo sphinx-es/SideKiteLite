@@ -1,4 +1,4 @@
-name: 构建 SignKit IPA
+name: 构建 iSignKit IPA
 
 on:
   workflow_dispatch:
@@ -58,8 +58,8 @@ jobs:
       - name: 编译无签名 App (arm64)
         run: |
           xcodebuild \
-            -project SignKit.xcodeproj \
-            -scheme SignKit \
+            -project iSignKit.xcodeproj \
+            -scheme iSignKit \
             -configuration Release \
             -sdk iphoneos \
             -arch arm64 \
@@ -72,12 +72,12 @@ jobs:
       - name: 打包为未签名 IPA
         run: |
           mkdir -p build/Payload
-          cp -R build/Release-iphoneos/SignKit.app build/Payload/
+          cp -R build/Release-iphoneos/iSignKit.app build/Payload/
           cd build
-          zip -r SignKit_Unsigned.ipa Payload
+          zip -r iSignKit_Unsigned.ipa Payload
 
       - name: 上传 IPA 产物
         uses: actions/upload-artifact@v4
         with:
-          name: SignKit_Unsigned_IPA
-          path: build/SignKit_Unsigned.ipa
+          name: iSignKit_Unsigned_IPA
+          path: build/iSignKit_Unsigned.ipa

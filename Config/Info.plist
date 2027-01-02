@@ -5,7 +5,7 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>zh_CN</string>
     <key>CFBundleDisplayName</key>
-    <string>SignKit</string>
+    <string>iSignKit</string>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key>
@@ -63,8 +63,8 @@
     <true/>
     <key>BGTaskSchedulerPermittedIdentifiers</key>
     <array>
-        <string>com.signkit.app.appleid.renewal</string>
-        <string>com.signkit.app.background.continued</string>
+        <string>com.isignkit.app.appleid.renewal</string>
+        <string>com.isignkit.app.background.continued</string>
     </array>
     <key>UIBackgroundModes</key>
     <array>
@@ -87,10 +87,10 @@
     <array>
         <dict>
             <key>CFBundleURLName</key>
-            <string>com.signkit.app</string>
+            <string>com.isignkit.app</string>
             <key>CFBundleURLSchemes</key>
             <array>
-                <string>signkit</string>
+                <string>isignkit</string>
                 <string>stikjit</string>
             </array>
         </dict>

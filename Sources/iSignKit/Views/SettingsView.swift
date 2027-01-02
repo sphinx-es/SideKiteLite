@@ -51,7 +51,7 @@ struct SettingsView: View {
                     } else {
                         ForEach(jitManager.jitCapableApps) { app in
                             HStack(spacing: 12) {
-                                SignKitIconBadge(systemName: "bolt.fill", color: .orange)
+                                iSignKitIconBadge(systemName: "bolt.fill", color: .orange)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(app.name)
                                         .font(.body.weight(.semibold))

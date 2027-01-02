@@ -220,7 +220,7 @@ final class JITManager: ObservableObject {
             UIApplication.shared.endBackgroundTask(bgTaskID)
             bgTaskID = .invalid
         }
-        bgTaskID = UIApplication.shared.beginBackgroundTask(withName: "SignKitJITDebugLoop") { [weak self] in
+        bgTaskID = UIApplication.shared.beginBackgroundTask(withName: "iSignKitJITDebugLoop") { [weak self] in
             Task { @MainActor in
                 if let id = self?.bgTaskID, id != .invalid {
                     UIApplication.shared.endBackgroundTask(id)

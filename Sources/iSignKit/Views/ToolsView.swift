@@ -17,7 +17,7 @@ struct ToolsView: View {
             List {
                 Section {
                     HStack(spacing: 12) {
-                        SignKitIconBadge(systemName: "bolt.horizontal.fill", color: .blue)
+                        iSignKitIconBadge(systemName: "bolt.horizontal.fill", color: .blue)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("免 VPN 直连配对文件")
                                 .font(.body.weight(.semibold))
@@ -43,7 +43,7 @@ struct ToolsView: View {
                             store.saveState()
                         } label: {
                             HStack(spacing: 12) {
-                                SignKitIconBadge(systemName: "trash", color: .red)
+                                iSignKitIconBadge(systemName: "trash", color: .red)
                                 Text("移除直连配对")
                             }
                         }

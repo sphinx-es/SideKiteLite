@@ -1,8 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// SignKit 风格浅色渐变图标徽章（与原版设置/列表页一致的柔和圆角方框）
-struct SignKitIconBadge: View {
+/// iSignKit 风格浅色渐变图标徽章（与原版设置/列表页一致的柔和圆角方框）
+struct iSignKitIconBadge: View {
     let systemName: String
     let color: Color
 
@@ -44,7 +44,7 @@ enum MainTab: Int, CaseIterable {
     }
 }
 
-/// 原版 SignKit 风格的底部悬浮毛玻璃胶囊导航栏
+/// 原版 iSignKit 风格的底部悬浮毛玻璃胶囊导航栏
 struct FloatingGlassTabBar: View {
     @Binding var selectedTab: MainTab
 
@@ -89,7 +89,7 @@ struct FloatingGlassTabBar: View {
     }
 }
 
-/// 原版 SignKit 风格的顶部胶囊分段控制器
+/// 原版 iSignKit 风格的顶部胶囊分段控制器
 struct TopCapsulePicker<T: Hashable>: View {
     let items: [(title: String, value: T)]
     @Binding var selection: T

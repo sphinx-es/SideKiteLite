@@ -9,17 +9,17 @@
 extern "C" {
 #endif
 
-typedef const char * _Nullable (*SignKitTwoFactorFn)(void * _Nullable ctx);
-typedef void (*SignKitRenewalProgressFn)(void * _Nullable ctx, size_t current, size_t total, const char * _Nonnull bundle_id);
-typedef void (*SignKitPairingReadyFn)(void * _Nullable ctx, uint16_t port, const char * _Nonnull service_id, const char * _Nonnull txt_json);
-typedef void (*SignKitPairingPinFn)(void * _Nullable ctx, const char * _Nonnull pin);
+typedef const char * _Nullable (*iSignKitTwoFactorFn)(void * _Nullable ctx);
+typedef void (*iSignKitRenewalProgressFn)(void * _Nullable ctx, size_t current, size_t total, const char * _Nonnull bundle_id);
+typedef void (*iSignKitPairingReadyFn)(void * _Nullable ctx, uint16_t port, const char * _Nonnull service_id, const char * _Nonnull txt_json);
+typedef void (*iSignKitPairingPinFn)(void * _Nullable ctx, const char * _Nonnull pin);
 
 char * _Nullable signkit_iloader_login(
     const char * _Nonnull email,
     const char * _Nonnull password,
     const char * _Nullable anisette_url,
     const char * _Nonnull storage_dir,
-    SignKitTwoFactorFn _Nonnull two_factor_cb,
+    iSignKitTwoFactorFn _Nonnull two_factor_cb,
     void * _Nullable two_factor_ctx,
     char * _Nullable * _Nullable out_error
 );
@@ -35,7 +35,7 @@ bool signkit_iloader_install_ipa(
     uint16_t rp_port,
     const char * _Nullable custom_bundle_id,
     const char * _Nullable custom_display_name,
-    SignKitTwoFactorFn _Nonnull two_factor_cb,
+    iSignKitTwoFactorFn _Nonnull two_factor_cb,
     void * _Nullable two_factor_ctx,
     char * _Nullable * _Nullable out_error
 );
@@ -49,7 +49,7 @@ bool signkit_iloader_export_cert_and_profile(
     const char * _Nullable p12_password,
     const char * _Nonnull out_profile_path,
     const char * _Nullable bundle_id,
-    SignKitTwoFactorFn _Nonnull two_factor_cb,
+    iSignKitTwoFactorFn _Nonnull two_factor_cb,
     void * _Nullable two_factor_ctx,
     char * _Nullable * _Nullable out_error
 );
@@ -72,9 +72,9 @@ char * _Nullable signkit_batch_renew_profiles(
     const char * _Nonnull storage_dir,
     const char * _Nonnull pairing_path,
     const char * _Nonnull bundle_ids_json,
-    SignKitRenewalProgressFn _Nullable progress_cb,
+    iSignKitRenewalProgressFn _Nullable progress_cb,
     void * _Nullable progress_ctx,
-    SignKitTwoFactorFn _Nonnull two_factor_cb,
+    iSignKitTwoFactorFn _Nonnull two_factor_cb,
     void * _Nullable two_factor_ctx,
     char * _Nullable * _Nullable out_error
 );
@@ -86,7 +86,7 @@ bool signkit_renew_self_profile(
     const char * _Nonnull storage_dir,
     const char * _Nonnull pairing_path,
     const char * _Nonnull bundle_id,
-    SignKitTwoFactorFn _Nonnull two_factor_cb,
+    iSignKitTwoFactorFn _Nonnull two_factor_cb,
     void * _Nullable two_factor_ctx,
     char * _Nullable * _Nullable out_error
 );
@@ -94,8 +94,8 @@ bool signkit_renew_self_profile(
 bool signkit_start_self_pairing(
     const char * _Nullable host_name,
     const char * _Nonnull out_pairing_path,
-    SignKitPairingReadyFn _Nonnull on_ready_cb,
-    SignKitPairingPinFn _Nonnull on_pin_cb,
+    iSignKitPairingReadyFn _Nonnull on_ready_cb,
+    iSignKitPairingPinFn _Nonnull on_pin_cb,
     void * _Nullable ctx,
     char * _Nullable * _Nullable out_error
 );

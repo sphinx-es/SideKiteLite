@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct SignKitApp: App {
+struct iSignKitApp: App {
     @StateObject private var store = AppStoreState.shared
 
     init() {

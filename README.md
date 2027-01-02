@@ -1,6 +1,6 @@
-# SignKit
+# iSignKit
 
-SignKit 是一款面向 iOS 设备（支持个人免费 Apple ID）的本地免 VPN 签名、7 天极速续签与 JIT 加速工具。底层基于 SwiftUI 与 Rust（`isideload` + `idevice`），在连接 Wi-Fi 或开启个人热点时即可直连本机系统服务，无需搭配 LocalDevVPN。
+iSignKit 是一款面向 iOS 设备（支持个人免费 Apple ID）的本地免 VPN 签名、7 天极速续签与 JIT 加速工具。底层基于 SwiftUI 与 Rust（`isideload` + `idevice`），在连接 Wi-Fi 或开启个人热点时即可直连本机系统服务，无需搭配 LocalDevVPN。
 
 ## 核心功能
 
@@ -21,13 +21,13 @@ SignKit 是一款面向 iOS 设备（支持个人免费 Apple ID）的本地免 
 - **自动扫描应用**：进入「加速」页自动发现已安装且具备 `get-task-allow` 权限的应用。
 - **内置通用 DDI**：内置通用 Personalized Developer Disk Image，开启 JIT 时如设备尚未挂载将自动完成挂载。
 - **高版本 JIT 支持**：基于 `CoreDeviceProxy` + `ProcessControl` + `DebugProxy`（适配 iOS 26 / iOS 27 TXM 调试循环）实现一键开启 JIT。
-- **LiveContainer 联动**：注册 `stikjit://` 协议回调，在 LiveContainer 设置中将「JIT 启用工具」设为 `StikDebug`（勿同时安装原版 StikDebug），启动容器内需 JIT 的应用即可自动跳转 SignKit 激活并返回。
+- **LiveContainer 联动**：注册 `stikjit://` 协议回调，在 LiveContainer 设置中将「JIT 启用工具」设为 `StikDebug`（勿同时安装原版 StikDebug），启动容器内需 JIT 的应用即可自动跳转 iSignKit 激活并返回。
 
 ## 工程结构
 
 ```text
 .
-├── Sources/SignKit/           # iOS 主应用 SwiftUI 源码与业务服务
+├── Sources/iSignKit/           # iOS 主应用 SwiftUI 源码与业务服务
 ├── RustAuthBridge/            # Rust 静态库桥接层（Apple ID 认证、misagent 续签、idevice JIT 与 DDI）
 ├── Extensions/                # ShareImport（分享导入）与 RenewalControl（快捷指令续签）扩展
 ├── Config/                    # Info.plist 与 Entitlements 配置
@@ -38,4 +38,4 @@ SignKit 是一款面向 iOS 设备（支持个人免费 Apple ID）的本地免 
 
 ## 构建方式
 
-本项目通过 GitHub Actions 自动构建：推送代码至 `main` 分支后，自动触发 `.github/workflows/build_ipa.yml` 编译 `libsignkit_auth_bridge.a` 并打包导出未签名 `SignKit.ipa`。
+本项目通过 GitHub Actions 自动构建：推送代码至 `main` 分支后，自动触发 `.github/workflows/build_ipa.yml` 编译 `libsignkit_auth_bridge.a` 并打包导出未签名 `iSignKit.ipa`。

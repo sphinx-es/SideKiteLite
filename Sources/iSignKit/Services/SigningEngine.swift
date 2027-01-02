@@ -34,7 +34,7 @@ final class AppStoreState: ObservableObject {
     @Published var directPairingFileName: String?
     @Published var pairingFileName: String?
     @Published var selfExpiresAt: Date? = {
-        let ts = UserDefaults.standard.double(forKey: "signkit_self_expires_at")
+        let ts = UserDefaults.standard.double(forKey: "isignkit_self_expires_at")
         return ts > 0 ? Date(timeIntervalSince1970: ts) : nil
     }()
 
@@ -216,22 +216,22 @@ final class AppStoreState: ObservableObject {
         if isDirect {
             if !isClassicPlist {
                 if isRpJsonOrPlist {
-                    throw NSError(domain: "SignKitPairing", code: 1, userInfo: [
+                    throw NSError(domain: "iSignKitPairing", code: 1, userInfo: [
                         NSLocalizedDescriptionKey: "导入失败：该文件是本地回环配对文件（RpPairingFile），请导入到下方「本地回环配对」。"
                     ])
                 }
-                throw NSError(domain: "SignKitPairing", code: 2, userInfo: [
+                throw NSError(domain: "iSignKitPairing", code: 2, userInfo: [
                     NSLocalizedDescriptionKey: "导入失败：不是有效的经典直连配对文件（缺少 DeviceCertificate / HostCertificate / HostPrivateKey）。"
                 ])
             }
         } else {
             if !isRpJsonOrPlist {
                 if isClassicPlist {
-                    throw NSError(domain: "SignKitPairing", code: 3, userInfo: [
+                    throw NSError(domain: "iSignKitPairing", code: 3, userInfo: [
                         NSLocalizedDescriptionKey: "导入失败：该文件是经典直连配对文件，请导入到上方「免 VPN 直连配对」。"
                     ])
                 }
-                throw NSError(domain: "SignKitPairing", code: 4, userInfo: [
+                throw NSError(domain: "iSignKitPairing", code: 4, userInfo: [
                     NSLocalizedDescriptionKey: "导入失败：不是有效的本地回环配对文件（RpPairingFile）。"
                 ])
             }
@@ -297,13 +297,13 @@ final class AppStoreState: ObservableObject {
                 apps[idx].expiresAt = Calendar.current.date(byAdding: .day, value: 7, to: Date())
                 RenewalScheduler.shared.scheduleExpirationAlert(for: apps[idx])
             }
-            let currentSelfBID = Bundle.main.bundleIdentifier ?? "com.signkit.app"
-            if effectiveBundleID == currentSelfBID || effectiveBundleID == "com.signkit.app" || currentSelfBID.hasPrefix(effectiveBundleID + ".") {
+            let currentSelfBID = Bundle.main.bundleIdentifier ?? "com.isignkit.app"
+            if effectiveBundleID == currentSelfBID || effectiveBundleID == "com.isignkit.app" || currentSelfBID.hasPrefix(effectiveBundleID + ".") {
                 let newSelfExpiry = Calendar.current.date(byAdding: .day, value: 7, to: Date())
                 selfExpiresAt = newSelfExpiry
                 selfRenewalError = nil
                 if let ts = newSelfExpiry?.timeIntervalSince1970 {
-                    UserDefaults.standard.set(ts, forKey: "signkit_self_expires_at")
+                    UserDefaults.standard.set(ts, forKey: "isignkit_self_expires_at")
                 }
             }
             saveState()
@@ -415,7 +415,7 @@ final class AppStoreState: ObservableObject {
             return
         }
 
-        let selfBundleID = Bundle.main.bundleIdentifier ?? "com.signkit.app"
+        let selfBundleID = Bundle.main.bundleIdentifier ?? "com.isignkit.app"
         signingState = .signing
         do {
             if useBatchPath {
@@ -436,10 +436,10 @@ final class AppStoreState: ObservableObject {
             let newExpiry = Calendar.current.date(byAdding: .day, value: 7, to: Date())
             selfExpiresAt = newExpiry
             if let ts = newExpiry?.timeIntervalSince1970 {
-                UserDefaults.standard.set(ts, forKey: "signkit_self_expires_at")
+                UserDefaults.standard.set(ts, forKey: "isignkit_self_expires_at")
             }
             selfRenewalError = nil
-            signingState = .completed("SignKit 自身续签完成（无需退出）")
+            signingState = .completed("iSignKit 自身续签完成（无需退出）")
         } catch {
             signingState = .failed(error.localizedDescription)
             selfRenewalError = error.localizedDescription
@@ -473,7 +473,7 @@ final class AppStoreState: ObservableObject {
 
         let signedApps = apps.filter { $0.lastSignedAt != nil && $0.certificateID == nil }
         let targets = signedApps.isEmpty ? apps.filter { $0.certificateID == nil } : signedApps
-        let selfBundleID = Bundle.main.bundleIdentifier ?? "com.signkit.app"
+        let selfBundleID = Bundle.main.bundleIdentifier ?? "com.isignkit.app"
 
         var bundleIDs = targets.map { $0.bundleID }
         if !bundleIDs.contains(selfBundleID) {
@@ -491,7 +491,7 @@ final class AppStoreState: ObservableObject {
                     guard let self else { return }
                     let displayName: String
                     if bid == selfBundleID {
-                        displayName = "SignKit（自身）"
+                        displayName = "iSignKit（自身）"
                     } else {
                         displayName = self.apps.first(where: { $0.bundleID == bid })?.displayName ?? bid
                     }
@@ -511,7 +511,7 @@ final class AppStoreState: ObservableObject {
             let selfExpiry = Calendar.current.date(byAdding: .day, value: 7, to: Date())
             selfExpiresAt = selfExpiry
             if let ts = selfExpiry?.timeIntervalSince1970 {
-                UserDefaults.standard.set(ts, forKey: "signkit_self_expires_at")
+                UserDefaults.standard.set(ts, forKey: "isignkit_self_expires_at")
             }
             saveState()
             let doneSummary = "全部完成（共 \(renewedCount) 个）"
@@ -591,13 +591,13 @@ final class AppStoreState: ObservableObject {
                 apps[idx].profileID = profile.id
                 RenewalScheduler.shared.scheduleExpirationAlert(for: apps[idx])
             }
-            let currentSelfBID = Bundle.main.bundleIdentifier ?? "com.signkit.app"
-            if effectiveBundleID == currentSelfBID || effectiveBundleID == "com.signkit.app" || currentSelfBID.hasPrefix(effectiveBundleID + ".") {
+            let currentSelfBID = Bundle.main.bundleIdentifier ?? "com.isignkit.app"
+            if effectiveBundleID == currentSelfBID || effectiveBundleID == "com.isignkit.app" || currentSelfBID.hasPrefix(effectiveBundleID + ".") {
                 let newSelfExpiry = Calendar.current.date(byAdding: .day, value: 7, to: Date())
                 selfExpiresAt = newSelfExpiry
                 selfRenewalError = nil
                 if let ts = newSelfExpiry?.timeIntervalSince1970 {
-                    UserDefaults.standard.set(ts, forKey: "signkit_self_expires_at")
+                    UserDefaults.standard.set(ts, forKey: "isignkit_self_expires_at")
                 }
             }
             saveState()
@@ -756,7 +756,7 @@ final class AppStoreState: ObservableObject {
         config.timeoutIntervalForResource = 600
         let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
         var request = URLRequest(url: url)
-        request.setValue("SignKit/1.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("iSignKit/1.0", forHTTPHeaderField: "User-Agent")
         let task = session.downloadTask(with: request)
 
         downloadDelegates[id] = delegate

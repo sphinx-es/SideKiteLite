@@ -137,12 +137,12 @@ struct AppsLibraryView: View {
         List {
             Section("本应用") {
                 HStack(alignment: .center, spacing: 12) {
-                    SignKitIconBadge(systemName: "paperplane.fill", color: .blue)
+                    iSignKitIconBadge(systemName: "paperplane.fill", color: .blue)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("SignKit（自身）")
+                        Text("iSignKit（自身）")
                             .font(.body.weight(.semibold))
                             .lineLimit(1)
-                        Text(Bundle.main.bundleIdentifier ?? "com.signkit.app")
+                        Text(Bundle.main.bundleIdentifier ?? "com.isignkit.app")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -251,7 +251,7 @@ struct AppsLibraryView: View {
     @ViewBuilder
     private func downloadingRowView(item: IPADownloadItem) -> some View {
         HStack(alignment: .center, spacing: 12) {
-            SignKitIconBadge(
+            iSignKitIconBadge(
                 systemName: item.errorMessage != nil ? "exclamationmark.arrow.circlepath" : "arrow.down.circle.fill",
                 color: item.errorMessage != nil ? .red : .blue
             )
@@ -322,7 +322,7 @@ struct AppsLibraryView: View {
     @ViewBuilder
     private func appRowView(app: ManagedApp, isInstalled: Bool) -> some View {
         HStack(alignment: .center, spacing: 12) {
-            SignKitIconBadge(
+            iSignKitIconBadge(
                 systemName: isInstalled ? "app.badge.checkmark" : "doc.zipper",
                 color: isInstalled ? .indigo : .orange
             )
